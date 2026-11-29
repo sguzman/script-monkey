@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.1.13
-// @description  Bounded, opt-in continuation of an approved project using Chat Signals and explicit project markers.
+// @version      0.2.0
+// @description  Manual-only project status and waiting countdown using Chat Signals. Never submits or edits prompts.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
 // @updateURL    https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js
@@ -65,6 +65,7 @@ function signalState(phase, confidence, reason, title) {
   function init(){
   const EVENTS = {
     iteration: ['Iteration completed', false, false],
+    ready: ['Manual action ready', true, false],
     milestone: ['Milestone reached', true, false],
     ALL_DONE: ['Project completed', true, true],
     QA_REQUIRED: ['QA required', true, true],
@@ -76,7 +77,7 @@ function signalState(phase, confidence, reason, title) {
     failed: ['Response failed', true, true],
     limit: ['Conversation limit', true, true],
     invalid: ['Uncertain state / invalid marker', true, true],
-    budget: ['Iteration limit reached', true, true],
+    budget: ['Manual follow-up limit reached', true, true],
     stopped: ['Manually stopped', false, false],
   };
   const defaults = {max:30, delay:3, waitMinutes:3, alerts:Object.fromEntries(Object.entries(EVENTS).map(([k,v])=>[k,[v[1],v[2]]]))};
@@ -88,12 +89,12 @@ function signalState(phase, confidence, reason, title) {
       alerts:Object.fromEntries(Object.entries(defaults.alerts).map(([k,v])=>[k,
         Array.isArray(old?.alerts?.[k]) ? [old.alerts[k][0]===true,old.alerts[k][1]===true]:v.slice()]))};
   }
-  let cfg=load(), run=null, acquiring=false, audio=null, busy=false, pending=false;
+  let cfg=load(), run=null, acquiring=false, audio=null, pending=false;
   const host=document.createElement('div');
   host.id='chatgpt-auto-continue-v1';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong>Auto-Continue v0.1.13</strong><button id="start">Start</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max automatic sends <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Settings apply to the next run. Stop conditions always apply, even with alerts disabled.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong>Dry Run v0.2.0</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual only: never edits or submits prompts. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -119,7 +120,7 @@ function signalState(phase, confidence, reason, title) {
   el('toggle').addEventListener('click',()=>{el('settings').hidden=!el('settings').hidden;});
   function notify(event,detail,settings){
     const flags=settings.alerts[event];if(!flags)return;
-    if(flags[0])try{GM_notification({title:'Auto-Continue: '+EVENTS[event][0],text:detail,timeout:8000});}catch{/* visible panel remains */}
+    if(flags[0])try{GM_notification({title:'Dry Run: '+EVENTS[event][0],text:detail,timeout:8000});}catch{/* visible panel remains */}
     if(flags[1]&&audio?.state==='running')try{
       const o=audio.createOscillator(),g=audio.createGain(),now=audio.currentTime;
       o.frequency.value=event==='ALL_DONE'?660:440;g.gain.setValueAtTime(.045,now);g.gain.exponentialRampToValueAtTime(.001,now+.22);
@@ -244,34 +245,6 @@ function signalState(phase, confidence, reason, title) {
       !parts.slice(c.end,last.start).join('').trim());
     return {status:last.status,raw:last.raw,milestone,reason:'recognized'};
   }
-  function composer(){
-    const editorSelector='[contenteditable="true"][data-composer-markdown],#prompt-textarea[contenteditable="true"],[data-testid="prompt-textarea"][contenteditable="true"],[contenteditable="true"][role="textbox"]';
-    const editors=Array.from(document.querySelectorAll(editorSelector)).filter(e=>
-      e.isContentEditable&&e.getClientRects().length&&e.closest('form'));
-    if(editors.length!==1)return {error:'expected one visible composer editor; found '+editors.length};
-    const input=editors[0],form=input.closest('form');
-    // Match known explicit Send controls, never retry/regenerate, voice,
-    // generic submit buttons or unlabeled buttons.
-    const selector='button[data-testid="send-button"],button[data-testid="composer-submit-button"],button[aria-label="Send prompt" i],button[aria-label="Send message" i],button[aria-label="Send" i],button[title="Send prompt" i],button[title="Send message" i],button[title="Send" i]';
-    const sends=Array.from(form.querySelectorAll(selector)).filter(e=>e.getClientRects().length);
-    return {input,form,send:sends.length===1?sends[0]:null,sendCount:sends.length};
-  }
-  function attachmentProblem(c){
-    if(c.form.querySelector('[data-testid*="attachment-preview"], [data-testid*="attachment-chip"], [data-testid*="file-preview"], [data-testid*="upload-progress"], [data-composer-attachment], [aria-busy="true"]'))return 'attachment or busy composer';
-    if(Array.from(c.form.querySelectorAll('input[type="file"]')).some(e=>e.files?.length))return 'selected file';
-    return null;
-  }
-  function enabledSend(c){
-    return !!c.send&&!c.send.disabled&&c.send.getAttribute('aria-disabled')!=='true';
-  }
-  function emptyProblem(c){
-    if(c.error)return c.error;
-    if(c.input.textContent.trim())return 'editor contains a draft';
-    if(c.input.querySelector('img, [contenteditable="false"]'))return 'editor contains non-text content';
-    if(c.sendCount>1)return 'multiple visible Send controls';
-    if(enabledSend(c))return 'Send already enabled on empty editor';
-    return attachmentProblem(c);
-  }
   function finish(event,detail){
     const r=run;
     run=null;acquiring=false;
@@ -286,7 +259,7 @@ function signalState(phase, confidence, reason, title) {
     if(route()!==lockRoute||!['idle','finished','historical','generating','submitted','verifying'].includes(s)){
       release();acquiring=false;render('Cannot start: '+s+' (Signals phase: '+(d.chatSignalsState||'missing')+', reason: '+(d.chatSignalsReason||'missing')+').');return;
     }
-    // Starting on an existing completed reply never grants automatic Send.
+    // Starting on an existing completed reply never arms a historical countdown.
     // Start while generating, or manually submit the first continuation.
     run={route:lockRoute,release,settings:JSON.parse(JSON.stringify(cfg)),count:0,
       step:active?'active':'armed',
@@ -312,7 +285,7 @@ function signalState(phase, confidence, reason, title) {
       await new Promise(resolve=>begin(r,resolve));
     }).catch(()=>{if(token===requestToken){if(run)finish('invalid','Conversation lock failed.');else{acquiring=false;render('Conversation lock failed.');}}});
   });
-  el('stop').addEventListener('click',()=>{requestToken++;finish('stopped','Automatic continuation disabled.');});
+  el('stop').addEventListener('click',()=>{requestToken++;finish('stopped','Dry run stopped.');});
   function act(){
     const r=run;if(!r)return;
     const now=Date.now();
@@ -329,20 +302,21 @@ function signalState(phase, confidence, reason, title) {
     const t=turns();
     const reason=document.documentElement.dataset.chatSignalsReason;
     if(s==='idle'&&reason==='manual-cancel'&&r.step!=='armed'){finish('stopped','Response manually cancelled.');return;}
-    if(['armed','sent','active'].includes(r.step)){
+    if(['armed','ready','active'].includes(r.step)){
       if(s==='submitted')r.sawSubmission=true;
       if(s==='generating')r.sawGeneration=true;
     }
     if(s==='historical'||/^restored-/.test(reason||'')){
-      if(r.step!=='armed')finish('invalid','Historical Signals state cannot authorize continuation.');
+      if(!['armed','ready'].includes(r.step))finish('invalid','Historical Signals state cannot authorize continuation.');
       return;
     }
-    if(r.step==='armed'||r.step==='sent'){
+    if(r.step==='armed'||r.step==='ready'){
       if(['submitted','generating','verifying'].includes(s)||
          (s==='finished'&&freshPair(t,r)&&terminalEvidence(r,reason))){
+        if(r.step==='ready')r.count++;
         r.step='active';r.deadline=now+60*60*1000;
         if(t.uid&&t.uid!==r.priorUser)r.activeUser=t.uid;
-        render('Watching fresh response — '+r.count+'/'+r.settings.max+' sends.');
+        render('Watching fresh response — '+r.count+'/'+r.settings.max+' manual follow-ups.');
       }else return;
     }
     if(r.step==='active'){
@@ -365,14 +339,14 @@ function signalState(phase, confidence, reason, title) {
     }
     if(r.step==='settling'||r.step==='delay'){
       if(s!=='finished'||t.uid!==r.completion.uid||t.aid!==r.completion.aid||!t.after){
-        finish('invalid','Completed reply changed before continuation.');return;
+        finish('invalid','Completed reply changed before the reminder.');return;
       }
       if(now<r.until){
         if(r.step==='delay'&&r.expectedMarker==='WAITING'){
           const seconds=Math.ceil((r.until-now)/1000);
           if(seconds!==r.lastCountdown){
             r.lastCountdown=seconds;
-            render('Waiting — retry in '+formatCountdown(seconds)+' ('+r.waitSource+') — '+r.count+'/'+r.settings.max+' sends.');
+            render('Waiting — manual check in '+formatCountdown(seconds)+' ('+r.waitSource+') — '+r.count+'/'+r.settings.max+' manual follow-ups.');
           }
         }
         return;
@@ -382,7 +356,7 @@ function signalState(phase, confidence, reason, title) {
       if(r.step==='settling'){
         if(m.milestone)notify('milestone','Milestone reported by the assistant.',r.settings);
         if(!['CONTINUE','WAITING'].includes(m.status)){finish(m.status,'Assistant reported '+m.status+'.');return;}
-        if(r.count>=r.settings.max){finish('budget','Automatic send budget exhausted.');return;}
+        if(r.count>=r.settings.max){finish('budget','Manual follow-up budget exhausted.');return;}
         r.expectedMarker=m.status;
         r.expectedMarkerRaw=m.raw;
         r.lastCountdown=null;
@@ -392,77 +366,35 @@ function signalState(phase, confidence, reason, title) {
           r.waitSource=wait.source;
           r.until=now+wait.seconds*1000;
           r.deadline=Math.max(r.deadline,r.until+60000);
-          notify('WAITING','Retry scheduled in '+formatCountdown(wait.seconds)+' ('+wait.source+').',r.settings);
-          render('Waiting — retry in '+formatCountdown(wait.seconds)+' ('+wait.source+') — '+r.count+'/'+r.settings.max+' sends.');
+          notify('WAITING','Suggested manual check in '+formatCountdown(wait.seconds)+' ('+wait.source+').',r.settings);
+          render('Waiting — manual check in '+formatCountdown(wait.seconds)+' ('+wait.source+') — '+r.count+'/'+r.settings.max+' manual follow-ups.');
         }else{
           notify('iteration','Response finished.',r.settings);
           r.until=now+r.settings.delay*1000;
-          render('Continuing after delay — '+r.count+'/'+r.settings.max+' sends.');
+          render('Manual follow-up after delay — '+r.count+'/'+r.settings.max+' manual follow-ups.');
         }
         return;
       }
       if(m.status!==r.expectedMarker||m.raw!==r.expectedMarkerRaw){finish('invalid','Project marker changed during delay.');return;}
-      const c=composer();
-      const problem=emptyProblem(c);
-      if(problem){finish('invalid','Composer: '+problem+'.');return;}
-      r.step='inserting';r.priorUser=t.uid;r.priorAssistant=t.aid;r.activeUser=null;r.acceptExistingAssistant=false;r.sawGeneration=false;r.sawSubmission=false;r.freshnessSince=0;r.deadline=now+10000;
-      busy=true;
-      try{
-        c.input.focus();
-        if(document.activeElement!==c.input){finish('invalid','Composer could not receive focus.');return;}
-        document.execCommand('insertText',false,'continue');
-        if(c.input.textContent.trim()!=='continue'){
-          finish('invalid','Composer insertion not confirmed; no send attempted.');return;
-        }
-        r.until=Date.now()+250;
-      }catch{finish('invalid','Composer insertion failed.');}
-      finally{busy=false;}
-      return;
-    }
-    if(r.step==='inserting'){
-      if(now<r.until)return;
-      const c=composer();
-      if(s!=='finished'||t.uid!==r.priorUser||t.aid!==r.priorAssistant||marker(t.assistant).raw!==r.expectedMarkerRaw||c.error||c.input.textContent.trim()!=='continue'||attachmentProblem(c)||c.sendCount>1){
-        finish('invalid','Send: '+(c.error||'composer or response changed; draft left untouched')+'.');return;
-      }
-      if(!enabledSend(c)){
-        if(now<r.deadline-500)return;
-        finish('invalid','Send: '+(c.sendCount===0?'no explicit Send control found':'Send stayed disabled')+'; draft left untouched.');return;
-      }
-      // Set the in-flight latch before clicking. Never retry an ambiguous send.
-      r.step='sent';r.count++;r.deadline=now+45000;
-      busy=true;try{c.send.click();}catch{finish('invalid','Send failed; no retry.');}finally{busy=false;}
-      render(run?'Submission attempted — waiting for fresh response.':el('status').textContent);
+      // A completed countdown is a reminder, not permission to edit or send.
+      r.step='ready';r.priorUser=t.uid;r.priorAssistant=t.aid;
+      r.activeUser=null;r.acceptExistingAssistant=false;
+      r.sawGeneration=false;r.sawSubmission=false;r.freshnessSince=0;
+      r.deadline=Infinity;
+      render('Ready — manually type and send continue. '+r.count+'/'+r.settings.max+' manual follow-ups.');
+      notify('ready','Countdown finished. Review the chat and decide whether to continue manually.',r.settings);
     }
   }
   function schedule(){
     if(!run||pending)return;
-    pending=true;queueMicrotask(()=>{pending=false;try{act();}catch{finish('invalid','Unexpected observer/composer error; stopped safely.');}});
+    pending=true;queueMicrotask(()=>{pending=false;try{act();}catch{finish('invalid','Unexpected observer error; stopped safely.');}});
   }
   const observer=new MutationObserver(schedule);
   observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-chat-signals-state','data-chat-signals-confidence','data-chat-signals-reason']});
   if(document.head)observer.observe(document.head,{childList:true,characterData:true,subtree:true});
   // A timer handles stable completion, delays, deadlines and SPA navigation;
-  // throttling/suspension can delay progress, not authorize an extra Send.
+  // throttling/suspension can delay a reminder.
   const timer=setInterval(schedule,350);
-  function protectsComposer(step){
-    return ['settling','delay','inserting'].includes(step);
-  }
-  function manualGesture(e,r,scriptBusy,c){
-    // During the initial manual submission and while waiting for a reply,
-    // the script does not own the composer. A keydown can arrive after
-    // Signals changes to submitted/generating; do not cancel that turn.
-    // The active turn ID and exact draft checks still gate any future Send.
-    if(!r||scriptBusy||!e.isTrusted||!protectsComposer(r.step)||!c?.form?.contains(e.target))return false;
-    if(e.type==='keydown'&&['Shift','Control','Alt','Meta','CapsLock','NumLock'].includes(e.key))return false;
-    return ['pointerdown','keydown','paste','drop','compositionstart'].includes(e.type);
-  }
-  for(const type of ['pointerdown','keydown','paste','drop','compositionstart']){
-    document.addEventListener(type,e=>{
-      if(!run||busy||!e.isTrusted||!protectsComposer(run.step))return;
-      if(manualGesture(e,run,busy,composer()))finish('invalid','Manual composer gesture ('+e.type+', '+run.step+'); stopped to protect your draft.');
-    },true);
-  }
   window.addEventListener('pagehide',()=>{requestToken++;if(run)finish('stopped','Page closed or navigated.');observer.disconnect();clearInterval(timer);},{once:true});
   }
   // Only the keyboard guard needs document-start; initialize the panel
