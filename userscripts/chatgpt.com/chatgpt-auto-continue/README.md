@@ -1,6 +1,6 @@
 # ChatGPT Auto-Continue — manual dry run
 
-Version 0.2.0 replaces automated continuation with an opt-in, read-only reminder HUD. No build or npm required. Chat Signals is still required.
+Version 0.2.1 replaces automated submission with an opt-in reminder HUD and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
 
 [Install or update the userscript](https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js)
 
@@ -9,10 +9,10 @@ Version 0.2.0 replaces automated continuation with an opt-in, read-only reminder
 1. Update the userscript and reload existing ChatGPT tabs so old code is no longer running.
 2. Enable Chat Signals and open an existing conversation.
 3. Click **Start dry run** during generation, or arm it and manually send the first message.
-4. Review the status and countdown. At **Ready**, decide whether to type and send the next message yourself. The HUD watches the next fresh response and repeats.
+4. Review the status and countdown. At **Ready**, the script attempts to prepare the literal `continue` draft in an empty composer. Review it and manually send only if desired. The HUD watches the next fresh response and repeats.
 5. Click **Stop** to disable monitoring. Reloading does not restart a run.
 
-The gear sets the maximum observed manual follow-ups (default 30), short delay (default 3 seconds), default waiting interval (default 3 minutes), and desktop/sound preferences for each event, including **Manual action ready**. Settings apply to the next run. The old automatic-send setting is now a manual-follow-up budget. There is no automatic mode.
+The gear sets the maximum observed manual follow-ups (default 30), short delay (default 3 seconds), default waiting interval (default 3 minutes), the **Prepare unsent continue draft** checkbox (enabled by default), and desktop/sound preferences for each event, including **Manual action ready**. Settings apply to the next run. The old automatic-send setting is now a manual-follow-up budget. There is no automatic mode.
 
 ## Project protocol (global custom instructions)
 
@@ -40,16 +40,16 @@ Use WAITING only for a real external dependency when polling is appropriate and 
 
 - Explicit valid WAITING durations take precedence over the default, and the countdown displays the source (`agent` or `default`). CONTINUE also displays a countdown.
 - At expiry the same conversation, fresh reply and exact marker must still match. The HUD announces Ready once, then waits for the next manual turn without a ready-state deadline.
-- No composer editing, focus, simulated clicks, keyboard events, submissions, automatic retries, API requests or automatic navigation. Existing drafts are untouched.
+- With draft preparation enabled, the script attempts one literal `continue` insertion after a verified countdown expiry. It skips existing text, non-text content, attachments, ambiguous composers and other focused controls. If insertion is unavailable or unconfirmed, review the composer and type manually. Disable the checkbox for read-only reminders. There are no simulated clicks, keyboard events, submissions, automatic retries, API requests or automatic navigation.
 - Terminal markers, errors, changed replies, navigation, timeouts, uncertain Signals and exhausted budgets stop monitoring. Sending early during a countdown can stop monitoring; restart if desired.
 - A per-conversation Web Lock prevents duplicate monitoring. Existing Signals metadata is not browser-attested. Browser suspension may delay reminders.
 - The script still inspects local rendered status markers; this is not a guarantee of compliance with the [consumer terms](https://openai.com/policies/terms-of-use/) or an exemption from platform limits.
 
 ## QA
 
-- Start during a fresh response with CONTINUE: countdown, one Ready reminder, unchanged composer, no submission.
+- Start during a fresh response with CONTINUE: countdown, one Ready reminder, unsent `continue` draft in an eligible empty composer, no submission. Repeat with draft preparation disabled and verify unchanged composer.
 - Manually send a new message after Ready: HUD watches the new reply; repeat for WAITING, then a terminal marker.
 - Verify 10s, 2h, bare WAITING, invalid durations, Stop, navigation, existing draft and reload behavior.
 - Confirm a Ready state remains idle without manual input and that the prior automatic script is no longer loaded.
 
-Authoring checks: JavaScript syntax compilation, explicit and default wait durations, countdown formatting, invalid marker rejection, static absence of composer/send/network operations and Ready state transition passed. Live browser behavior remains unverified.
+Authoring checks: JavaScript syntax compilation, explicit and default wait durations, countdown formatting, invalid marker rejection, static absence of submission/network operations and Ready state transition passed. v0.2.0 countdown and Ready notification were confirmed by the user in a live chat. v0.2.1 syntax and eight mocked draft-preparation checks passed; live draft insertion remains unverified.
