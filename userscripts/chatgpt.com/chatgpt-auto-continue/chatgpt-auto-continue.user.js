@@ -257,7 +257,7 @@ function signalState(phase, confidence, reason, title) {
     const restored=/^restored-/.test(d.chatSignalsReason||'');
     const active=!restored&&['generating','submitted','verifying'].includes(s);
     if(route()!==lockRoute||!['idle','finished','historical','generating','submitted','verifying'].includes(s)){
-      release();acquiring=false;render('Cannot start: '+s+' (Signals phase: '+(d.chatSignalsState||'missing')+', reason: '+(d.chatSignalsReason||'missing')+').');return;
+      release();acquiring=false;render('Cannot start dry run: '+s+' (Signals phase: '+(d.chatSignalsState||'missing')+', reason: '+(d.chatSignalsReason||'missing')+').');return;
     }
     // Starting on an existing completed reply never arms a historical countdown.
     // Start while generating, or manually submit the first continuation.
@@ -307,7 +307,7 @@ function signalState(phase, confidence, reason, title) {
       if(s==='generating')r.sawGeneration=true;
     }
     if(s==='historical'||/^restored-/.test(reason||'')){
-      if(!['armed','ready'].includes(r.step))finish('invalid','Historical Signals state cannot authorize continuation.');
+      if(!['armed','ready'].includes(r.step))finish('invalid','Historical Signals state cannot establish a fresh completion.');
       return;
     }
     if(r.step==='armed'||r.step==='ready'){
@@ -342,11 +342,13 @@ function signalState(phase, confidence, reason, title) {
         finish('invalid','Completed reply changed before the reminder.');return;
       }
       if(now<r.until){
-        if(r.step==='delay'&&r.expectedMarker==='WAITING'){
+        if(r.step==='delay'){
           const seconds=Math.ceil((r.until-now)/1000);
           if(seconds!==r.lastCountdown){
             r.lastCountdown=seconds;
-            render('Waiting — manual check in '+formatCountdown(seconds)+' ('+r.waitSource+') — '+r.count+'/'+r.settings.max+' manual follow-ups.');
+            const label=r.expectedMarker==='WAITING'?'Waiting — manual check in ':'Manual follow-up in ';
+            const source=r.expectedMarker==='WAITING'?' ('+r.waitSource+')':'';
+            render(label+formatCountdown(seconds)+source+' — '+r.count+'/'+r.settings.max+' manual follow-ups.');
           }
         }
         return;
@@ -371,7 +373,7 @@ function signalState(phase, confidence, reason, title) {
         }else{
           notify('iteration','Response finished.',r.settings);
           r.until=now+r.settings.delay*1000;
-          render('Manual follow-up after delay — '+r.count+'/'+r.settings.max+' manual follow-ups.');
+          render('Manual follow-up in '+formatCountdown(r.settings.delay)+' — '+r.count+'/'+r.settings.max+' manual follow-ups.');
         }
         return;
       }
