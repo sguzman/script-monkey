@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.2.1
+// @version      0.2.2
 // @description  Manual-only project status and waiting countdown using Chat Signals. Optionally prepares an unsent draft. Never submits prompts.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -80,12 +80,13 @@ function signalState(phase, confidence, reason, title) {
     budget: ['Manual follow-up limit reached', true, true],
     stopped: ['Manually stopped', false, false],
   };
+  const defaultPrompt = "Continue executing the approved campaign of work. Identify the next unfinished task from the current conversation, roadmap, and persisted project state. Use the available tools and perform actual work now. Complete a meaningful batch, verify the results, and persist progress in the designated storage. Do not substitute planning, status reporting, or promises for execution. Investigate potential blockers before declaring them. Stop only when the approved scope is complete, human intervention is genuinely required, or an external dependency prevents further useful work. Follow the established status-marker protocol.";
   const defaults = {max:30, delay:3, waitMinutes:3, prepareDraft:true, alerts:Object.fromEntries(Object.entries(EVENTS).map(([k,v])=>[k,[v[1],v[2]]]))};
   function load() {
     let old;
     try { old=GM_getValue('auto-continue-settings-v1', {}); } catch { old={}; }
     const bounded=(v,fallback,min,max)=>Number.isInteger(Number(v)) && Number(v)>=min && Number(v)<=max ? Number(v):fallback;
-    return {max:bounded(old?.max,30,1,100),delay:bounded(old?.delay,3,1,60),waitMinutes:bounded(old?.waitMinutes,3,1,60),prepareDraft:old?.prepareDraft!==false,
+    return {max:bounded(old?.max,30,1,100),delay:bounded(old?.delay,3,1,60),waitMinutes:bounded(old?.waitMinutes,3,1,60),prepareDraft:old?.prepareDraft!==false,continuePrompt:typeof old?.continuePrompt==='string'&&old.continuePrompt.trim()?old.continuePrompt.trim():defaultPrompt,
       alerts:Object.fromEntries(Object.entries(defaults.alerts).map(([k,v])=>[k,
         Array.isArray(old?.alerts?.[k]) ? [old.alerts[k][0]===true,old.alerts[k][1]===true]:v.slice()]))};
   }
@@ -94,7 +95,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v1';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong>Dry Run v0.2.1</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong>Dry Run v0.2.2</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -108,6 +109,9 @@ function signalState(phase, confidence, reason, title) {
       input.value=cfg[key];
     });
   }
+  el('continuePrompt').value=cfg.continuePrompt;
+  el('continuePrompt').addEventListener('change',()=>{cfg.continuePrompt=el('continuePrompt').value.trim()||defaultPrompt;el('continuePrompt').value=cfg.continuePrompt;save();});
+  el('resetPrompt').addEventListener('click',()=>{cfg.continuePrompt=defaultPrompt;el('continuePrompt').value=defaultPrompt;save();});
   el('prepareDraft').checked=cfg.prepareDraft;
   el('prepareDraft').addEventListener('change',()=>{cfg.prepareDraft=el('prepareDraft').checked;save();});
   for(const [key,[name]] of Object.entries(EVENTS)){
@@ -249,7 +253,7 @@ function signalState(phase, confidence, reason, title) {
   }
   // This is the sole composer-write path. It inserts a literal draft once,
   // never triggers a send control, form submission, or keyboard event.
-  function prepareDraft(doc){
+  function prepareDraft(doc,prompt){
     try{
       const selector='[contenteditable="true"][data-composer-markdown],#prompt-textarea[contenteditable="true"],[data-testid="prompt-textarea"][contenteditable="true"],[contenteditable="true"][role="textbox"]';
       const editors=Array.from(doc.querySelectorAll(selector)).filter(e=>e.isContentEditable&&e.getClientRects().length&&e.closest('form'));
@@ -263,8 +267,8 @@ function signalState(phase, confidence, reason, title) {
       input.focus({preventScroll:true});
       if(doc.activeElement!==input)return 'Could not focus composer; type manually.';
       if(input.textContent.trim()||input.querySelector('img,[contenteditable="false"]'))return 'Existing draft preserved.';
-      doc.execCommand('insertText',false,'continue');
-      return input.textContent.trim()==='continue'?'Draft prepared — review and send manually.':'Draft insertion unconfirmed; review composer.';
+      doc.execCommand('insertText',false,prompt);
+      return input.textContent.trim()===prompt?'Draft prepared — review and send manually.':'Draft insertion unconfirmed; review composer.';
     }catch{return 'Draft preparation unavailable; review composer.';}
   }
   function finish(event,detail){
@@ -405,7 +409,7 @@ function signalState(phase, confidence, reason, title) {
       r.activeUser=null;r.acceptExistingAssistant=false;
       r.sawGeneration=false;r.sawSubmission=false;r.freshnessSince=0;
       r.deadline=Infinity;
-      const detail=r.settings.prepareDraft?prepareDraft(document):'Manually type and send continue.';
+      const detail=r.settings.prepareDraft?prepareDraft(document,r.settings.continuePrompt):'Manually enter and send the continuation prompt.';
       render('Ready — '+detail+' '+r.count+'/'+r.settings.max+' manual follow-ups.');
       notify('ready','Countdown finished. '+detail,r.settings);
     }
