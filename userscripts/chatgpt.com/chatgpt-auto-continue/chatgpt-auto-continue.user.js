@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.2.3
+// @version      0.2.4
 // @description  Manual-only project status and waiting countdown using Chat Signals. Optionally prepares an unsent draft. Never submits prompts.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -10,6 +10,7 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_notification
+// @grant        GM_registerMenuCommand
 // @run-at       document-start
 // ==/UserScript==
 
@@ -52,7 +53,7 @@ function signalState(phase, confidence, reason, title) {
   // Register before the site's global type-to-chat keyboard listeners.
   // A closed shadow root retargets events to its host, so the page may
   // mistake a focused settings input for a non-editable element.
-  let keyboardHost=null;
+  let keyboardHost=null, restoreHud=null;
   const keyboardTypes=['keydown','keypress','keyup'];
   const guardKeyboard=e=>{
       if(keyboardHost&&e.composedPath().includes(keyboardHost)){
@@ -63,6 +64,7 @@ function signalState(phase, confidence, reason, title) {
   };
   for(const type of keyboardTypes)window.addEventListener(type,guardKeyboard,true);
   function init(){
+  if(!document.body||restoreHud||document.getElementById('chatgpt-auto-continue-v1'))return;
   const EVENTS = {
     iteration: ['Iteration completed', false, false],
     ready: ['Manual action ready', true, false],
@@ -96,7 +98,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v1';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.3</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD until reload" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.4</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -128,6 +130,7 @@ function signalState(phase, confidence, reason, title) {
   }
   if(Number.isFinite(hud.x)&&Number.isFinite(hud.y))moveHud(hud.x,hud.y);
   setMinimized(hud.minimized===true);
+  restoreHud=()=>setMinimized(false);
   el('minimize').addEventListener('click',()=>setMinimized(!hud.minimized));
   el('kill').addEventListener('click',shutdown);
   const handle=el('drag');
@@ -478,13 +481,20 @@ function signalState(phase, confidence, reason, title) {
     observer.disconnect();clearInterval(timer);
     window.removeEventListener('resize',clampHud);
     window.removeEventListener('pagehide',shutdown);
-    for(const type of keyboardTypes)window.removeEventListener(type,guardKeyboard,true);
-    keyboardHost=null;
+    // Keep the early keyboard guard registered but inert with no HUD.
+    // Re-registering after page scripts would lose listener priority.
+    keyboardHost=null;restoreHud=null;
     if(audio){try{audio.close().catch(()=>{});}catch{}audio=null;}
     host.remove();
   }
   window.addEventListener('pagehide',shutdown,{once:true});
   }
+  // One menu command per page, independent of the HUD lifecycle.
+  GM_registerMenuCommand('Restore Auto-Continue HUD',()=>{
+    if(!document.body)return;
+    if(!restoreHud)init();
+    restoreHud?.();
+  });
   // Only the keyboard guard needs document-start; initialize the panel
   // and the existing observers after the DOM is available.
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});
