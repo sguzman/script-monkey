@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.2.6
+// @version      0.2.7
 // @description  Manual-only project status and waiting countdown using Chat Signals. Optionally prepares an unsent draft. Never submits prompts.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -53,7 +53,7 @@ function signalState(phase, confidence, reason, title) {
   // Register before the site's global type-to-chat keyboard listeners.
   // A closed shadow root retargets events to its host, so the page may
   // mistake a focused settings input for a non-editable element.
-  let keyboardHost=null, restoreHud=null;
+  let keyboardHost=null, restoreHud=null, inspectLatest=null;
   const keyboardTypes=['keydown','keypress','keyup'];
   const guardKeyboard=e=>{
       if(keyboardHost&&e.composedPath().includes(keyboardHost)){
@@ -98,7 +98,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v1';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.6</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.7</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -234,6 +234,12 @@ function signalState(phase, confidence, reason, title) {
     return {user:u.marker,assistant,uid:u.id,aid:a.id,after,
       ordering:!u.marker||!a.marker?'role missing':shared?'shared wrapper':'separate wrappers'};
   }
+  inspectLatest=()=>{
+    let tail=[];
+    const t=turns();
+    const result=marker(t.assistant,details=>{tail=details;});
+    return JSON.stringify({version:'0.2.7',status:result.status,reason:result.reason,tail},null,2);
+  };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);
   }
@@ -256,13 +262,13 @@ function signalState(phase, confidence, reason, title) {
     if(!['DIV','A','SPAN'].includes(node.tagName)&&!node.shadowRoot)return false;
     // Inspect rendered descendants, including open shadow roots and slots.
     // Require a two-label file widget, not an arbitrary suffix of response text.
-    const labels=[], names=[];
+    const labels=[], labelNodes=[], names=[];
     let icon=false,truncation=false,nonCard=false;
-    function collect(n){
+    function collect(n,parent=null){
       if(nonCard)return;
       if(n.nodeType===3){
         const t=(n.nodeValue||'').trim();
-        if(t)labels.push(t);
+        if(t){labels.push(t);labelNodes.push(parent);}
         if(labels.length>2||t.includes('[['))nonCard=true;
         return;
       }
@@ -278,7 +284,7 @@ function signalState(phase, confidence, reason, title) {
           if(value)names.push(value.trim());
         }
       }
-      for(const child of renderedChildren(n))collect(child);
+      for(const child of renderedChildren(n))collect(child,n.nodeType===1?n:parent);
     }
     collect(node);
     if(nonCard||labels.length!==2)return false;
@@ -295,16 +301,21 @@ function signalState(phase, confidence, reason, title) {
     const fullName=names.some(value=>matchesType(value)&&(value===filename||(shortened&&value.startsWith(stem))));
     // CSS-truncated or literally ellipsized labels are accepted only with
     // separate widget evidence, and a file-like stem or matching full name.
-    return (icon||truncation||fullName)&&
-      (matchesType(filename)||fullName||(shortened&&plausible&&(icon||truncation)));
+    // Live file cards can expose two sibling label spans without a discoverable
+    // icon or truncation class (the icon may be CSS-rendered). The matching
+    // filename/type pair is sufficient only in this narrow non-prose shape.
+    const spanPair=node.tagName==='DIV'&&labelNodes.length===2&&
+      labelNodes[0]!==labelNodes[1]&&labelNodes.every(n=>n?.tagName==='SPAN');
+    return (icon||truncation||fullName||spanPair)&&
+      (matchesType(filename)||fullName||(shortened&&plausible&&(icon||truncation||spanPair)));
   }
-  function marker(assistant){
+  function marker(assistant,inspect=null){
     const invalid=reason=>({status:null,milestone:false,reason});
     if(!assistant)return invalid('response body not resolved');
     // Inspect only the resolved current assistant body, including text
     // rendered beside an empty response root or inside an open shadow root.
     // Never infer a marker from the whole conversation or a clipboard export.
-    const parts=[], origins=[], candidates=[];
+    const parts=[], origins=[], paths=[], candidates=[];
     const excluded='pre,code,blockquote,li,ul,ol,table,button,[role="button"],[contenteditable="true"],a,strong,b,em,i,del,s,mark,h1,h2,h3,h4,h5,h6';
     const ignored='button,[role="button"],input,textarea,select,script,style,template,svg,[hidden],[aria-hidden="true"]';
     function plain(el){
@@ -316,8 +327,8 @@ function signalState(phase, confidence, reason, title) {
           !n.hasAttribute('role')&&
           (!n.hasAttribute('data-d-component')||n.getAttribute('data-d-component')==='text')&&plain(n)));
     }
-    function walk(node,blocked=false,parent=null){
-      if(node.nodeType===3){parts.push(node.nodeValue||'');origins.push(parent);return;}
+    function walk(node,blocked=false,parent=null,ancestors=[]){
+      if(node.nodeType===3){parts.push(node.nodeValue||'');origins.push(parent);paths.push(ancestors);return;}
       if(node.nodeType!==1&&node.nodeType!==11)return;
       const element=node.nodeType===1;
       let display='';
@@ -331,7 +342,7 @@ function signalState(phase, confidence, reason, title) {
       const start=parts.length;
       // Shadow hosts may have no light-DOM children. Traverse the rendered
       // tree, not both copies. Follow assigned slot nodes where available.
-      for(const child of renderedChildren(node))walk(child,blocked,element?node:parent);
+      for(const child of renderedChildren(node))walk(child,blocked,element?node:parent,element?[...ancestors,node]:ancestors);
       const end=parts.length;
       const block=element&&(node.tagName==='P'||node.tagName==='DIV'||
         (node.tagName==='SPAN'&&['block','flow-root'].includes(display)));
@@ -352,7 +363,8 @@ function signalState(phase, confidence, reason, title) {
     if(!last)return invalid('no standalone status block; '+detail);
     if(parts.slice(last.end).join('').trim()){
       // Show only structure, never document names or response text.
-      const tail=parts.slice(last.end).map((value,i)=>({value,node:origins[last.end+i]})).filter(x=>x.value.trim());
+      const tail=parts.slice(last.end).map((value,i)=>({value,node:origins[last.end+i],path:paths[last.end+i]})).filter(x=>x.value.trim());
+      if(inspect)inspect(tail.slice(0,12).map(({value,path})=>({length:value.trim().length,extension:/\.([a-z0-9]{1,8})$/i.exec(value.trim())?.[1]||null,ellipsis:/(?:\.{3}|…)$/.test(value.trim()),typeLabel:/^(PDF|DOCX?|XLSX?|PPTX?|TXT|CSV|ZIP|PNG|JPEG|JPG|WEBP|GIF|JSON|MD|TEXT|WORD|EXCEL|POWERPOINT|IMAGE)$/i.test(value.trim()),path:path.slice(-8).map(n=>({tag:n.tagName.toLowerCase(),role:n.getAttribute('role'),testId:n.getAttribute('data-testid')?.replace(/[0-9a-f]{8,}/gi,'#')||null,component:n.getAttribute('data-d-component'),classes:(n.getAttribute('class')||'').split(/\s+/).filter(c=>/^(?:truncate|text-ellipsis|overflow-hidden|flex|inline-flex|grid|block|items-center|cursor-pointer|line-clamp-1|whitespace-nowrap)$/.test(c)),hasTitle:n.hasAttribute('title'),hasHref:n.hasAttribute('href')}))})));
       const signature=tail.slice(0,6).map(({node})=>{
         if(!node)return '?';
         const kind=node.getAttribute('data-d-component')||node.getAttribute('data-testid')||'';
@@ -548,7 +560,7 @@ function signalState(phase, confidence, reason, title) {
     window.removeEventListener('pagehide',shutdown);
     // Keep the early keyboard guard registered but inert with no HUD.
     // Re-registering after page scripts would lose listener priority.
-    keyboardHost=null;restoreHud=null;
+    keyboardHost=null;restoreHud=null;inspectLatest=null;
     if(audio){try{audio.close().catch(()=>{});}catch{}audio=null;}
     host.remove();
   }
@@ -559,6 +571,10 @@ function signalState(phase, confidence, reason, title) {
     if(!document.body)return;
     if(!restoreHud)init();
     restoreHud?.();
+  });
+  GM_registerMenuCommand('Inspect latest response marker',()=>{
+    if(!inspectLatest&&document.body)init();
+    if(inspectLatest)window.prompt('Copy marker diagnostic (no response text or filenames):',inspectLatest());
   });
   // Only the keyboard guard needs document-start; initialize the panel
   // and the existing observers after the DOM is available.
