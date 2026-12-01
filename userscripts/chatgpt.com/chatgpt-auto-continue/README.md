@@ -1,6 +1,6 @@
 # ChatGPT Auto-Continue — manual dry run
 
-Version 0.2.4 provides a movable, collapsible, dismissible reminder HUD and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
+Version 0.2.5 provides a movable, collapsible, dismissible reminder HUD and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
 
 [Install or update the userscript](https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js)
 
@@ -48,6 +48,8 @@ Use WAITING only for a real external dependency when polling is appropriate and 
 - The script still inspects local rendered status markers; this is not a guarantee of compliance with the [consumer terms](https://openai.com/policies/terms-of-use/) or an exemption from platform limits.
 
 ## QA
+
+The marker parser recognizes standalone terminal status blocks even when a rendered file card follows them. Ordinary trailing prose, unrelated links and duplicate status blocks still fail closed. Run `node marker.test.cjs` in this directory for dependency-free synthetic regression fixtures. Live attachment rendering still needs browser QA.
 
 - Start during a fresh response with CONTINUE: countdown, one Ready reminder, unsent `continue` draft in an eligible empty composer, no submission. Repeat with draft preparation disabled and verify unchanged composer.
 - Manually send a new message after Ready: HUD watches the new reply; repeat for WAITING, then a terminal marker.
