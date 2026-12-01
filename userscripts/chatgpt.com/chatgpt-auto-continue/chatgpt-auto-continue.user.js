@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.2.4
+// @version      0.2.5
 // @description  Manual-only project status and waiting countdown using Chat Signals. Optionally prepares an unsent draft. Never submits prompts.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -98,7 +98,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v1';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.4</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.5</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -241,6 +241,34 @@ function signalState(phase, confidence, reason, title) {
     return reason==='fresh-assistant-terminal-action'||
       (reason==='finished-viewed'&&(r.sawGeneration||r.sawSubmission));
   }
+  function isAttachmentCard(node){
+    // Only recognize rendered file widgets or a narrowly shaped file card.
+    // Ordinary links and prose must still participate in the final-marker check.
+    if(node.matches('[data-testid="file-card"],[data-testid="attachment-card"],[data-testid="file-attachment"],[data-testid="file-download-card"],[data-d-component="file"],[data-d-component="file-card"],[data-d-component="file-attachment"],[data-d-component="file-download"]'))return true;
+    if(node.tagName==='A'){
+      const href=node.getAttribute('href')||'';
+      if(/^sandbox:\/mnt\/data\//i.test(href)||
+        /^(?:https:\/\/(?:www\.)?chatgpt\.com)?\/backend-api\/(?:estuary\/content|files\/[^/?#]+\/(?:content|download))(?:[?#]|$)/i.test(href))return true;
+    }
+    // Some file cards have no stable public attributes. Require an icon and
+    // exactly a filename and matching file-type label, never arbitrary text.
+    if(!['DIV','A'].includes(node.tagName)||!node.querySelector('svg,img'))return false;
+    const labels=[];
+    function collect(n){
+      if(n.nodeType===3){
+        const t=(n.nodeValue||'').trim();
+        if(t)labels.push(t);
+      }else if(n.nodeType===1&&!n.matches('svg,img,button,[hidden],[aria-hidden="true"]')){
+        for(const child of n.childNodes)collect(child);
+      }
+    }
+    collect(node);
+    if(labels.length!==2)return false;
+    const ext=/\.([a-z0-9]{1,8})$/i.exec(labels[0])?.[1]?.toUpperCase();
+    const type=labels[1].toUpperCase();
+    const types={PDF:['PDF'],DOC:['DOC','WORD'],DOCX:['DOCX','WORD'],XLS:['XLS','EXCEL'],XLSX:['XLSX','EXCEL'],PPT:['PPT','POWERPOINT'],PPTX:['PPTX','POWERPOINT'],TXT:['TXT','TEXT'],CSV:['CSV'],ZIP:['ZIP'],PNG:['PNG','IMAGE'],JPG:['JPG','JPEG','IMAGE'],JPEG:['JPG','JPEG','IMAGE'],WEBP:['WEBP','IMAGE'],GIF:['GIF','IMAGE'],JSON:['JSON'],MD:['MD','MARKDOWN']};
+    return !!(ext&&Object.prototype.hasOwnProperty.call(types,ext)&&types[ext].includes(type));
+  }
   function marker(assistant){
     const invalid=reason=>({status:null,milestone:false,reason});
     if(!assistant)return invalid('response body not resolved');
@@ -265,7 +293,7 @@ function signalState(phase, confidence, reason, title) {
       const element=node.nodeType===1;
       let display='';
       if(element){
-        if(node.matches(ignored))return;
+        if(node.matches(ignored)||isAttachmentCard(node))return;
         const style=getComputedStyle(node);
         display=style.display;
         if(display==='none'||style.visibility==='hidden'||style.visibility==='collapse')return;
