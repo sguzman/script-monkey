@@ -1,6 +1,6 @@
 # ChatGPT Auto-Continue — manual dry run
 
-Version 0.2.7 provides a movable, collapsible, dismissible reminder HUD and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
+Version 0.2.8 provides a movable, collapsible, dismissible reminder HUD and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
 
 [Install or update the userscript](https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js)
 
@@ -49,7 +49,7 @@ Use WAITING only for a real external dependency when polling is appropriate and 
 
 ## QA
 
-The marker parser recognizes standalone terminal status blocks even when a rendered file card follows them. Ordinary trailing prose, unrelated links and duplicate status blocks still fail closed. Run `node marker.test.cjs` in this directory for dependency-free synthetic regression fixtures. Version 0.2.6 also checks ellipsized filenames and rendered open shadow roots. If recognition fails, the HUD includes trailing text-run counts and element kinds without exposing document filenames or response text. Version 0.2.7 recognizes iconless two-span filename/type cards. If a live card is still rejected, use Tampermonkey → Inspect latest response marker to copy a local structural report (no raw response text or filenames). Live attachment rendering still needs browser QA.
+The marker parser recognizes standalone terminal status blocks even when a rendered file card follows them. Ordinary trailing prose, unrelated links and duplicate status blocks still fail closed. Run `node marker.test.cjs` in this directory for dependency-free synthetic regression fixtures. Version 0.2.6 also checks ellipsized filenames and rendered open shadow roots. If recognition fails, the HUD includes trailing text-run counts and element kinds without exposing document filenames or response text. Version 0.2.7 recognizes iconless two-span filename/type cards. If a live card is still rejected, use Tampermonkey → Inspect latest response marker to copy a local structural report (no raw response text or filenames). Version 0.2.8 uses the observed nested filename/type span ancestry and already-visible text runs to recognize trailing file cards. The reconstructed live structure is covered by regression tests; live browser QA remains required.
 
 - Start during a fresh response with CONTINUE: countdown, one Ready reminder, unsent `continue` draft in an eligible empty composer, no submission. Repeat with draft preparation disabled and verify unchanged composer.
 - Manually send a new message after Ready: HUD watches the new reply; repeat for WAITING, then a terminal marker.
