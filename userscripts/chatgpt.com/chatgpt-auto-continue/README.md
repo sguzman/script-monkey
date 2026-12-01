@@ -1,6 +1,6 @@
 # ChatGPT Auto-Continue — manual dry run
 
-Version 0.2.3 provides a movable, collapsible, dismissible reminder HUD and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
+Version 0.2.4 provides a movable, collapsible, dismissible reminder HUD and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
 
 [Install or update the userscript](https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js)
 
@@ -12,7 +12,7 @@ Version 0.2.3 provides a movable, collapsible, dismissible reminder HUD and opti
 4. Review the status and countdown. At **Ready**, the script attempts to prepare the literal `continue` draft in an empty composer. Review it and manually send only if desired. The HUD watches the next fresh response and repeats.
 5. Click **Stop** to disable monitoring. Reloading does not restart a run.
 6. Drag the **Dry Run** title to move the HUD. Click **−** to collapse it and **+** to restore it; monitoring continues while minimized. Position and minimized state are retained for the browser tab across reloads where session storage is available.
-7. Click **×** to kill the script for the current page: stop monitoring, release the conversation lock, cancel the timer, disconnect observers, remove keyboard guards and HUD, and close its audio context. Reload to restore the HUD; the run remains stopped. An already prepared draft is not deleted.
+7. Click **×** to kill the script for the current page: stop monitoring, release the conversation lock, cancel the timer, disconnect observers, deactivate the keyboard guard, remove the HUD, and close its audio context. Use **Tampermonkey → Restore Auto-Continue HUD** to reopen and expand the panel without reloading. It reopens idle; click Start dry run to begin monitoring. Reloading also restores an idle HUD. An already prepared draft is not deleted.
 
 The gear sets the maximum observed manual follow-ups (default 30), short delay (default 3 seconds), default waiting interval (default 3 minutes), the **Prepare unsent continue draft** checkbox (enabled by default), and desktop/sound preferences for each event, including **Manual action ready**. Settings apply to the next run. The default continuation prompt is `continue` again; the previous stock long prompt migrates automatically, while other custom prompts are retained. **Reset prompt** restores `continue`. The old automatic-send setting is now a manual-follow-up budget. There is no automatic mode.
 
@@ -53,6 +53,6 @@ Use WAITING only for a real external dependency when polling is appropriate and 
 - Manually send a new message after Ready: HUD watches the new reply; repeat for WAITING, then a terminal marker.
 - Verify 10s, 2h, bare WAITING, invalid durations, Stop, navigation, existing draft and reload behavior.
 - Confirm a Ready state remains idle without manual input and that the prior automatic script is no longer loaded.
-- Drag, collapse and restore the HUD; verify the title remains reachable and the position survives reload. Kill during monitoring or countdown, verify no subsequent draft/reminder appears, and reload to restore an idle HUD.
+- Drag, collapse and restore the HUD; verify the title remains reachable and the position survives reload. Kill during monitoring or countdown, verify no subsequent draft/reminder appears, and use the Tampermonkey menu to restore an idle HUD. Repeat the command to verify no duplicate panel or monitoring loop appears.
 
 Authoring checks: JavaScript syntax compilation, explicit and default wait durations, countdown formatting, invalid marker rejection, static absence of submission/network operations and Ready state transition passed. v0.2.0 countdown and Ready notification were confirmed by the user in a live chat. v0.2.1 syntax and eight mocked draft-preparation checks passed; live draft insertion remains unverified.
