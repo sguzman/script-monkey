@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.2.5
+// @version      0.2.6
 // @description  Manual-only project status and waiting countdown using Chat Signals. Optionally prepares an unsent draft. Never submits prompts.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -98,7 +98,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v1';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.5</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.6</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -241,33 +241,62 @@ function signalState(phase, confidence, reason, title) {
     return reason==='fresh-assistant-terminal-action'||
       (reason==='finished-viewed'&&(r.sawGeneration||r.sawSubmission));
   }
+  function renderedChildren(node){
+    const assigned=node.nodeType===1&&node.tagName==='SLOT'?node.assignedNodes({flatten:true}):[];
+    return assigned.length?assigned:node.shadowRoot?node.shadowRoot.childNodes:node.childNodes;
+  }
   function isAttachmentCard(node){
-    // Only recognize rendered file widgets or a narrowly shaped file card.
-    // Ordinary links and prose must still participate in the final-marker check.
+    // Known file widgets and actual local file-download links are not prose.
     if(node.matches('[data-testid="file-card"],[data-testid="attachment-card"],[data-testid="file-attachment"],[data-testid="file-download-card"],[data-d-component="file"],[data-d-component="file-card"],[data-d-component="file-attachment"],[data-d-component="file-download"]'))return true;
     if(node.tagName==='A'){
       const href=node.getAttribute('href')||'';
       if(/^sandbox:\/mnt\/data\//i.test(href)||
-        /^(?:https:\/\/(?:www\.)?chatgpt\.com)?\/backend-api\/(?:estuary\/content|files\/[^/?#]+\/(?:content|download))(?:[?#]|$)/i.test(href))return true;
+        /^(?:https:\/\/(?:www\.)?chatgpt\.com)?\/backend-api\/(?:estuary\/content|files\/[^/?#]+\/(?:content|download))(?:[/?#]|$)/i.test(href))return true;
     }
-    // Some file cards have no stable public attributes. Require an icon and
-    // exactly a filename and matching file-type label, never arbitrary text.
-    if(!['DIV','A'].includes(node.tagName)||!node.querySelector('svg,img'))return false;
-    const labels=[];
+    if(!['DIV','A','SPAN'].includes(node.tagName)&&!node.shadowRoot)return false;
+    // Inspect rendered descendants, including open shadow roots and slots.
+    // Require a two-label file widget, not an arbitrary suffix of response text.
+    const labels=[], names=[];
+    let icon=false,truncation=false,nonCard=false;
     function collect(n){
+      if(nonCard)return;
       if(n.nodeType===3){
         const t=(n.nodeValue||'').trim();
         if(t)labels.push(t);
-      }else if(n.nodeType===1&&!n.matches('svg,img,button,[hidden],[aria-hidden="true"]')){
-        for(const child of n.childNodes)collect(child);
+        if(labels.length>2||t.includes('[['))nonCard=true;
+        return;
       }
+      if(n.nodeType!==1&&n.nodeType!==11)return;
+      if(n.nodeType===1){
+        if(n.matches('svg,img')){icon=true;return;}
+        if(n.matches('[hidden],[aria-hidden="true"],script,style,template'))return;
+        if(n.matches('p,pre,code,blockquote,li,ul,ol,table,h1,h2,h3,h4,h5,h6')){nonCard=true;return;}
+        const cls=n.getAttribute('class')||'';
+        if(/(?:^|\s)(?:truncate|text-ellipsis|overflow-ellipsis|line-clamp-1)(?:\s|$)/.test(cls))truncation=true;
+        for(const key of ['title','download','aria-label']){
+          const value=n.getAttribute(key);
+          if(value)names.push(value.trim());
+        }
+      }
+      for(const child of renderedChildren(n))collect(child);
     }
     collect(node);
-    if(labels.length!==2)return false;
-    const ext=/\.([a-z0-9]{1,8})$/i.exec(labels[0])?.[1]?.toUpperCase();
-    const type=labels[1].toUpperCase();
+    if(nonCard||labels.length!==2)return false;
+    const filename=labels[0],type=labels[1].toUpperCase();
     const types={PDF:['PDF'],DOC:['DOC','WORD'],DOCX:['DOCX','WORD'],XLS:['XLS','EXCEL'],XLSX:['XLSX','EXCEL'],PPT:['PPT','POWERPOINT'],PPTX:['PPTX','POWERPOINT'],TXT:['TXT','TEXT'],CSV:['CSV'],ZIP:['ZIP'],PNG:['PNG','IMAGE'],JPG:['JPG','JPEG','IMAGE'],JPEG:['JPG','JPEG','IMAGE'],WEBP:['WEBP','IMAGE'],GIF:['GIF','IMAGE'],JSON:['JSON'],MD:['MD','MARKDOWN']};
-    return !!(ext&&Object.prototype.hasOwnProperty.call(types,ext)&&types[ext].includes(type));
+    const matchesType=value=>{
+      const ext=/\.([a-z0-9]{1,8})$/i.exec(value)?.[1]?.toUpperCase();
+      return !!(ext&&Object.prototype.hasOwnProperty.call(types,ext)&&types[ext].includes(type));
+    };
+    if(!Object.values(types).some(values=>values.includes(type)))return false;
+    const shortened=/(?:\.{3}|…)$/u.test(filename);
+    const stem=filename.replace(/(?:\.{3}|…)$/u,'');
+    const plausible=stem.length>=8&&/[_-]/.test(stem)&&/^[\p{L}\p{N}_. ()-]+$/u.test(stem);
+    const fullName=names.some(value=>matchesType(value)&&(value===filename||(shortened&&value.startsWith(stem))));
+    // CSS-truncated or literally ellipsized labels are accepted only with
+    // separate widget evidence, and a file-like stem or matching full name.
+    return (icon||truncation||fullName)&&
+      (matchesType(filename)||fullName||(shortened&&plausible&&(icon||truncation)));
   }
   function marker(assistant){
     const invalid=reason=>({status:null,milestone:false,reason});
@@ -275,7 +304,7 @@ function signalState(phase, confidence, reason, title) {
     // Inspect only the resolved current assistant body, including text
     // rendered beside an empty response root or inside an open shadow root.
     // Never infer a marker from the whole conversation or a clipboard export.
-    const parts=[], candidates=[];
+    const parts=[], origins=[], candidates=[];
     const excluded='pre,code,blockquote,li,ul,ol,table,button,[role="button"],[contenteditable="true"],a,strong,b,em,i,del,s,mark,h1,h2,h3,h4,h5,h6';
     const ignored='button,[role="button"],input,textarea,select,script,style,template,svg,[hidden],[aria-hidden="true"]';
     function plain(el){
@@ -287,8 +316,8 @@ function signalState(phase, confidence, reason, title) {
           !n.hasAttribute('role')&&
           (!n.hasAttribute('data-d-component')||n.getAttribute('data-d-component')==='text')&&plain(n)));
     }
-    function walk(node,blocked=false){
-      if(node.nodeType===3){parts.push(node.nodeValue||'');return;}
+    function walk(node,blocked=false,parent=null){
+      if(node.nodeType===3){parts.push(node.nodeValue||'');origins.push(parent);return;}
       if(node.nodeType!==1&&node.nodeType!==11)return;
       const element=node.nodeType===1;
       let display='';
@@ -302,9 +331,7 @@ function signalState(phase, confidence, reason, title) {
       const start=parts.length;
       // Shadow hosts may have no light-DOM children. Traverse the rendered
       // tree, not both copies. Follow assigned slot nodes where available.
-      const assigned=element&&node.tagName==='SLOT'?node.assignedNodes({flatten:true}):[];
-      const children=assigned.length?assigned:node.shadowRoot?node.shadowRoot.childNodes:node.childNodes;
-      for(const child of children)walk(child,blocked);
+      for(const child of renderedChildren(node))walk(child,blocked,element?node:parent);
       const end=parts.length;
       const block=element&&(node.tagName==='P'||node.tagName==='DIV'||
         (node.tagName==='SPAN'&&['block','flow-root'].includes(display)));
@@ -323,7 +350,17 @@ function signalState(phase, confidence, reason, title) {
     if(unique.length>1)return invalid('multiple terminal markers; '+detail);
     const last=unique[0];
     if(!last)return invalid('no standalone status block; '+detail);
-    if(parts.slice(last.end).join('').trim())return invalid('status block is not final; '+detail);
+    if(parts.slice(last.end).join('').trim()){
+      // Show only structure, never document names or response text.
+      const tail=parts.slice(last.end).map((value,i)=>({value,node:origins[last.end+i]})).filter(x=>x.value.trim());
+      const signature=tail.slice(0,6).map(({node})=>{
+        if(!node)return '?';
+        const kind=node.getAttribute('data-d-component')||node.getAttribute('data-testid')||'';
+        const safe=/^[a-z][a-z-]{0,39}$/i.test(kind)?':'+kind:'';
+        return node.tagName.toLowerCase()+safe;
+      }).join(',');
+      return invalid('status block is not final; '+detail+'; trailing runs '+tail.length+' ['+signature+']');
+    }
     const milestone=candidates.some(c=>!c.status&&c.end<=last.start&&
       !parts.slice(c.end,last.start).join('').trim());
     return {status:last.status,raw:last.raw,milestone,reason:'recognized'};
