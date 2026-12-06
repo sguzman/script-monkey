@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.2.8
+// @version      0.2.9
 // @description  Manual-only project status and waiting countdown using Chat Signals. Optionally prepares an unsent draft. Never submits prompts.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -94,11 +94,15 @@ function signalState(phase, confidence, reason, title) {
         Array.isArray(old?.alerts?.[k]) ? [old.alerts[k][0]===true,old.alerts[k][1]===true]:v.slice()]))};
   }
   let cfg=load(), run=null, acquiring=false, audio=null, pending=false, killed=false;
+  const armKey='chatgpt-auto-continue-armed-route-v1';
+  let armedRoute=null, nextLockAttempt=0, explicitStart=false;
+  try{armedRoute=sessionStorage.getItem(armKey)||null;}catch{}
+  function setArmedRoute(value){armedRoute=value;try{if(value)sessionStorage.setItem(armKey,value);else sessionStorage.removeItem(armKey);}catch{}}
   const host=document.createElement('div');
   host.id='chatgpt-auto-continue-v1';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.8</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.9</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -148,7 +152,7 @@ function signalState(phase, confidence, reason, title) {
   const endDrag=e=>{if(drag?.id===e.pointerId){drag=null;saveHud();}};
   for(const type of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(type,endDrag);
   window.addEventListener('resize',clampHud);
-  const render=(msg)=>{el('status').textContent=msg;el('start').disabled=!!run||acquiring;el('stop').disabled=!run&&!acquiring;};
+  const render=(msg)=>{el('status').textContent=msg;el('start').disabled=!!armedRoute||acquiring;el('stop').disabled=!armedRoute&&!acquiring;};
   const save=()=>{try{GM_setValue('auto-continue-settings-v1',cfg);}catch{render('Settings could not be saved; current tab only.');}};
   for(const key of ['max','delay','waitMinutes']){
     const input=el(key);input.value=cfg[key];
@@ -238,7 +242,7 @@ function signalState(phase, confidence, reason, title) {
     let tail=[];
     const t=turns();
     const result=marker(t.assistant,details=>{tail=details;});
-    return JSON.stringify({version:'0.2.8',status:result.status,reason:result.reason,tail},null,2);
+    return JSON.stringify({version:'0.2.9',status:result.status,reason:result.reason,tail},null,2);
   };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);
@@ -425,83 +429,126 @@ function signalState(phase, confidence, reason, title) {
       return input.textContent.trim()===prompt?'Draft prepared — review and send manually.':'Draft insertion unconfirmed; review composer.';
     }catch{return 'Draft preparation unavailable; review composer.';}
   }
-  function finish(event,detail){
-    const r=run;
-    run=null;acquiring=false;
-    if(r){r.release?.();notify(event,detail,r.settings);}
-    render((EVENTS[event]?.[0]||event)+': '+detail);
+  // Arming is user intent; a run is only the current route's lock and observation state.
+  function detach(){
+    const r=run;run=null;acquiring=false;requestToken++;
+    r?.release?.();
+  }
+  function stop(){
+    const r=run;setArmedRoute(null);explicitStart=false;detach();
+    if(r)notify('stopped','Dry run stopped.',r.settings);
+    render('Manually stopped: Dry run stopped.');
+  }
+  function hold(r,event,detail){
+    const key=event+': '+detail;
+    if(r.holdKey!==key){r.holdKey=key;notify(event,detail,r.settings);render('Armed — '+(EVENTS[event]?.[0]||event)+': '+detail);}
+  }
+  function pause(r,event,detail,t){
+    // Never reuse the response that triggered a pause. A new manual user
+    // turn is required, even when the old terminal marker remains visible.
+    r.step='paused';r.priorUser=t?.uid||r.activeUser||r.priorUser;
+    r.priorAssistant=t?.aid||r.completion?.aid||r.priorAssistant;
+    r.activeUser=null;r.acceptExistingAssistant=false;
+    r.sawGeneration=false;r.sawSubmission=false;r.freshnessSince=0;
+    r.completion=null;r.until=0;r.expectedMarker=null;r.expectedMarkerRaw=null;
+    r.waitSource=null;r.lastCountdown=null;r.mismatchAt=0;r.deadline=Infinity;
+    hold(r,event,detail+' Monitoring resumes on a new manual turn.');
   }
   function begin(lockRoute,release){
-    const t=turns(),s=phase();
-    const d=document.documentElement.dataset;
+    if(route()!==lockRoute||armedRoute!==lockRoute){release();acquiring=false;return;}
+    const t=turns(),s=phase(),d=document.documentElement.dataset;
     const restored=/^restored-/.test(d.chatSignalsReason||'');
-    const active=!restored&&['generating','submitted','verifying'].includes(s);
-    if(route()!==lockRoute||!['idle','finished','historical','generating','submitted','verifying'].includes(s)){
-      release();acquiring=false;render('Cannot start dry run: '+s+' (Signals phase: '+(d.chatSignalsState||'missing')+', reason: '+(d.chatSignalsReason||'missing')+').');return;
-    }
-    // Starting on an existing completed reply never arms a historical countdown.
-    // Start while generating, or manually submit the first continuation.
+    const active=explicitStart&&!restored&&['generating','submitted','verifying'].includes(s);
+    explicitStart=false;
+    // On reload or returning to the route, treat the visible turn as
+    // history. No reminder/draft may be produced from it.
     run={route:lockRoute,release,settings:JSON.parse(JSON.stringify(cfg)),count:0,
       step:active?'active':'armed',
       sawGeneration:active&&s==='generating',sawSubmission:active&&s==='submitted',priorUser:t.uid,priorAssistant:t.aid,
       activeUser:active&&['generating','verifying'].includes(s)?t.uid:null,
-      acceptExistingAssistant:active&&['generating','verifying'].includes(s)&&t.after,deadline:Date.now()+60*60*1000,
-      completion:null,until:0,mismatchAt:0,expectedMarker:null,expectedMarkerRaw:null,waitSource:null,lastCountdown:null};
-    acquiring=false;render(run.step==='armed'?'Armed — manually send the first message.':'Watching current response.');
+      acceptExistingAssistant:active&&['generating','verifying'].includes(s)&&t.after,deadline:Infinity,
+      completion:null,until:0,mismatchAt:0,expectedMarker:null,expectedMarkerRaw:null,waitSource:null,lastCountdown:null,holdKey:null};
+    acquiring=false;render(active?'Watching current response.':'Armed — manually send the next message.');
     schedule();
   }
   let requestToken=0;
-  el('start').addEventListener('click',()=>{
-    if(killed||run||acquiring)return;
-    const r=route();
-    if(!r){render('Open an existing conversation first.');return;}
-    if(!navigator.locks?.request){render('Web Locks unavailable; cannot prevent duplicate same-chat loops.');return;}
-    try{audio??=new AudioContext();audio.resume().catch(()=>{});}catch{/* audio optional */}
-    acquiring=true;render('Acquiring conversation lock…');
+  function acquire(){
+    if(killed||run||acquiring||!armedRoute||route()!==armedRoute||Date.now()<nextLockAttempt)return;
+    nextLockAttempt=Date.now()+5000;
+    if(!navigator.locks?.request){render('Armed — Web Locks unavailable; monitoring suspended.');return;}
+    const r=armedRoute;
+    acquiring=true;render('Armed — acquiring conversation lock…');
     const token=++requestToken;
     navigator.locks.request('chatgpt-auto-continue:'+r,{ifAvailable:true},async lock=>{
       if(token!==requestToken)return;
-      if(!lock){acquiring=false;render('This conversation already has an active loop.');return;}
-      await new Promise(resolve=>begin(r,resolve));
-    }).catch(()=>{if(token===requestToken){if(run)finish('invalid','Conversation lock failed.');else{acquiring=false;render('Conversation lock failed.');}}});
+      if(!lock){acquiring=false;render('Armed — another tab holds this conversation lock; waiting.');return;}
+      await new Promise(resolve=>{
+        try{begin(r,resolve);}catch{acquiring=false;run=null;resolve();render('Armed — unable to initialize monitoring; retrying.');}
+      });
+    }).catch(()=>{if(token===requestToken){detach();render('Armed — conversation lock failed; retrying.');}});
+  }
+  el('start').addEventListener('click',()=>{
+    if(killed||armedRoute||acquiring)return;
+    const r=route();
+    if(!r){render('Open an existing conversation first.');return;}
+    try{audio??=new AudioContext();audio.resume().catch(()=>{});}catch{/* audio optional */}
+    setArmedRoute(r);explicitStart=true;nextLockAttempt=0;acquire();
   });
-  el('stop').addEventListener('click',()=>{requestToken++;finish('stopped','Dry run stopped.');});
+  el('stop').addEventListener('click',stop);
   function act(){
-    const r=run;if(!r)return;
+    if(!armedRoute)return;
+    if(route()!==armedRoute){
+      if(run||acquiring)detach();
+      explicitStart=false;render('Armed — monitoring suspended outside the armed conversation.');return;
+    }
+    if(!run){acquire();return;}
+    const r=run;
     const now=Date.now();
-    if(route()!==r.route){finish('invalid','Conversation changed.');return;}
-    if(now>r.deadline){finish('invalid','Run or response timed out.');return;}
     const s=phase();
-    if(['interrupted','failed','limit','unknown'].includes(s)){finish(s==='unknown'?'invalid':s,'Chat Signals reported '+s+'.');return;}
+    if(['interrupted','failed','limit','unknown'].includes(s)){
+      hold(r,s==='unknown'?'invalid':s,'Chat Signals reported '+s+'. Waiting for a reliable state.');return;
+    }
     if(['unavailable','mismatch'].includes(s)){
       r.mismatchAt ||= now;
-      if(now-r.mismatchAt>4000)finish('invalid','Signals attributes/title missing, stale or inconsistent.');
+      if(now-r.mismatchAt>4000)hold(r,'invalid','Signals attributes/title missing, stale or inconsistent; waiting for recovery.');
       return;
     }
     r.mismatchAt=0;
     const t=turns();
     const reason=document.documentElement.dataset.chatSignalsReason;
-    if(s==='idle'&&reason==='manual-cancel'&&r.step!=='armed'){finish('stopped','Response manually cancelled.');return;}
-    if(['armed','ready','active'].includes(r.step)){
+    if(s==='idle'&&reason==='manual-cancel'&&!['armed','paused'].includes(r.step)){pause(r,'stopped','Response manually cancelled.',t);return;}
+    // A fresh manual turn can arrive before a countdown ends, after QA,
+    // or while an old response is stuck. Drop stale completion state.
+    if(['active','settling','delay'].includes(r.step)&&r.activeUser&&t.uid&&t.uid!==r.activeUser){
+      const previousUser=r.activeUser,previousAssistant=r.completion?.aid||r.priorAssistant;
+      r.step='paused';r.priorUser=previousUser;r.priorAssistant=previousAssistant;
+      r.activeUser=null;r.acceptExistingAssistant=false;r.sawGeneration=false;r.sawSubmission=false;
+      r.completion=null;r.expectedMarker=null;r.expectedMarkerRaw=null;r.freshnessSince=0;
+    }
+    if(['armed','paused','ready','active'].includes(r.step)){
       if(s==='submitted')r.sawSubmission=true;
       if(s==='generating')r.sawGeneration=true;
     }
     if(s==='historical'||/^restored-/.test(reason||'')){
-      if(!['armed','ready'].includes(r.step))finish('invalid','Historical Signals state cannot establish a fresh completion.');
+      if(!['armed','paused','ready'].includes(r.step))pause(r,'invalid','Historical Signals state cannot establish a fresh completion.',t);
       return;
     }
-    if(r.step==='armed'||r.step==='ready'){
-      if(['submitted','generating','verifying'].includes(s)||
-         (s==='finished'&&freshPair(t,r)&&terminalEvidence(r,reason))){
+    if(['armed','paused','ready'].includes(r.step)){
+      // Do not interpret the first visible historical turn after reload as new.
+      if(!r.priorUser){if(t.uid){r.priorUser=t.uid;r.priorAssistant=t.aid;}return;}
+      if(t.uid&&t.uid!==r.priorUser&&(['submitted','generating','verifying'].includes(s)||
+         (s==='finished'&&freshPair(t,r)&&terminalEvidence(r,reason)))){
         if(r.step==='ready')r.count++;
-        r.step='active';r.deadline=now+60*60*1000;
-        if(t.uid&&t.uid!==r.priorUser)r.activeUser=t.uid;
+        if(r.step==='paused'&&r.count>=r.settings.max)r.count=0;
+        r.holdKey=null;
+        r.step='active';r.deadline=Infinity;
+        r.activeUser=t.uid;
         render('Watching fresh response — '+r.count+'/'+r.settings.max+' manual follow-ups.');
       }else return;
     }
     if(r.step==='active'){
       if(!r.activeUser&&t.uid&&t.uid!==r.priorUser)r.activeUser=t.uid;
-      if(r.activeUser&&t.uid&&t.uid!==r.activeUser){finish('invalid','Unexpected user turn.');return;}
+      if(r.activeUser&&t.uid&&t.uid!==r.activeUser){pause(r,'invalid','Unexpected user turn.',t);return;}
       if(s!=='finished')return;
       const problems=[];
       if(!terminalEvidence(r,reason))problems.push('no fresh Signals terminal evidence');
@@ -512,14 +559,14 @@ function signalState(phase, confidence, reason, title) {
       if(problems.length){
         r.freshnessSince ||= now;
         if(now-r.freshnessSince<2500)return;
-        finish('invalid',problems.join('; ')+'.');return;
+        hold(r,'invalid',problems.join('; ')+'. Waiting for fresh evidence.');return;
       }
-      r.completion={uid:t.uid,aid:t.aid};r.step='settling';r.until=now+1000;
+      r.holdKey=null;r.completion={uid:t.uid,aid:t.aid};r.step='settling';r.until=now+1000;
       return;
     }
     if(r.step==='settling'||r.step==='delay'){
       if(s!=='finished'||t.uid!==r.completion.uid||t.aid!==r.completion.aid||!t.after){
-        finish('invalid','Completed reply changed before the reminder.');return;
+        hold(r,'invalid','Completed reply changed before the reminder; waiting for matching evidence.');return;
       }
       if(now<r.until){
         if(r.step==='delay'){
@@ -534,11 +581,11 @@ function signalState(phase, confidence, reason, title) {
         return;
       }
       const m=marker(t.assistant);
-      if(!m.status){finish('invalid','Marker: '+m.reason+'.');return;}
+      if(!m.status){hold(r,'invalid','Marker: '+m.reason+'. Waiting for a valid marker or new manual turn.');return;}
       if(r.step==='settling'){
         if(m.milestone)notify('milestone','Milestone reported by the assistant.',r.settings);
-        if(!['CONTINUE','WAITING'].includes(m.status)){finish(m.status,'Assistant reported '+m.status+'.');return;}
-        if(r.count>=r.settings.max){finish('budget','Manual follow-up budget exhausted.');return;}
+        if(!['CONTINUE','WAITING'].includes(m.status)){pause(r,m.status,'Assistant reported '+m.status+'.',t);return;}
+        if(r.count>=r.settings.max){pause(r,'budget','Manual follow-up budget exhausted; a new manual turn starts a fresh budget.',t);return;}
         r.expectedMarker=m.status;
         r.expectedMarkerRaw=m.raw;
         r.lastCountdown=null;
@@ -557,9 +604,9 @@ function signalState(phase, confidence, reason, title) {
         }
         return;
       }
-      if(m.status!==r.expectedMarker||m.raw!==r.expectedMarkerRaw){finish('invalid','Project marker changed during delay.');return;}
+      if(m.status!==r.expectedMarker||m.raw!==r.expectedMarkerRaw){pause(r,['CONTINUE','WAITING'].includes(m.status)?'invalid':m.status,'Project marker changed during delay.',t);return;}
       // A completed countdown may prepare a draft, never submit it.
-      r.step='ready';r.priorUser=t.uid;r.priorAssistant=t.aid;
+      r.holdKey=null;r.step='ready';r.priorUser=t.uid;r.priorAssistant=t.aid;
       r.activeUser=null;r.acceptExistingAssistant=false;
       r.sawGeneration=false;r.sawSubmission=false;r.freshnessSince=0;
       r.deadline=Infinity;
@@ -569,8 +616,8 @@ function signalState(phase, confidence, reason, title) {
     }
   }
   function schedule(){
-    if(killed||!run||pending)return;
-    pending=true;queueMicrotask(()=>{pending=false;if(killed)return;try{act();}catch{finish('invalid','Unexpected observer error; stopped safely.');}});
+    if(killed||!armedRoute||pending)return;
+    pending=true;queueMicrotask(()=>{pending=false;if(killed)return;try{act();}catch{if(run)hold(run,'invalid','Unexpected observer error; waiting for recovery.');else render('Armed — observer error; waiting for recovery.');}});
   }
   const observer=new MutationObserver(schedule);
   observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-chat-signals-state','data-chat-signals-confidence','data-chat-signals-reason']});
@@ -578,11 +625,12 @@ function signalState(phase, confidence, reason, title) {
   // A timer handles stable completion, delays, deadlines and SPA navigation;
   // throttling/suspension can delay a reminder.
   const timer=setInterval(schedule,350);
-  function shutdown(){
+  function shutdown(event){
     if(killed)return;
-    killed=true;requestToken++;
-    const r=run;run=null;acquiring=false;
-    r?.release?.();
+    killed=true;
+    // Page teardown releases resources, but only an explicit Kill clears intent.
+    if(event?.type!=='pagehide')setArmedRoute(null);
+    detach();
     observer.disconnect();clearInterval(timer);
     window.removeEventListener('resize',clampHud);
     window.removeEventListener('pagehide',shutdown);
@@ -593,6 +641,9 @@ function signalState(phase, confidence, reason, title) {
     host.remove();
   }
   window.addEventListener('pagehide',shutdown,{once:true});
+  // Restore the monitor if a browser back/forward cache resurrects the page.
+  window.addEventListener('pageshow',event=>{if(event.persisted&&!restoreHud)init();},{once:true});
+  if(armedRoute){render('Armed — restoring monitoring.');schedule();}
   }
   // One menu command per page, independent of the HUD lifecycle.
   GM_registerMenuCommand('Restore Auto-Continue HUD',()=>{
