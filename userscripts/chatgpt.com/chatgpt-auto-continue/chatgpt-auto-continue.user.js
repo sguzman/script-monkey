@@ -441,7 +441,7 @@ function signalState(phase, confidence, reason, title) {
   }
   function hold(r,event,detail){
     const key=event+': '+detail;
-    if(r.holdKey!==key){r.holdKey=key;notify(event,detail,r.settings);render('Armed — '+(EVENTS[event]?.[0]||event)+': '+detail);}
+    if(r.holdKey!==key){if(r.holdEvent!==event)notify(event,detail,r.settings);r.holdEvent=event;r.holdKey=key;render('Armed — '+(EVENTS[event]?.[0]||event)+': '+detail);}
   }
   function pause(r,event,detail,t){
     // Never reuse the response that triggered a pause. A new manual user
@@ -450,9 +450,10 @@ function signalState(phase, confidence, reason, title) {
     r.priorAssistant=t?.aid||r.completion?.aid||r.priorAssistant;
     r.activeUser=null;r.acceptExistingAssistant=false;
     r.sawGeneration=false;r.sawSubmission=false;r.freshnessSince=0;
-    r.completion=null;r.until=0;r.expectedMarker=null;r.expectedMarkerRaw=null;
+    r.completion=null;r.until=0;r.markerRetryAt=0;r.expectedMarker=null;r.expectedMarkerRaw=null;
     r.waitSource=null;r.lastCountdown=null;r.mismatchAt=0;r.deadline=Infinity;
-    hold(r,event,detail+' Monitoring resumes on a new manual turn.');
+    r.pauseEvent=event;r.pauseDetail=detail+' Monitoring resumes on a new manual turn.';
+    hold(r,event,r.pauseDetail);
   }
   function begin(lockRoute,release){
     if(route()!==lockRoute||armedRoute!==lockRoute){release();acquiring=false;return;}
@@ -523,9 +524,9 @@ function signalState(phase, confidence, reason, title) {
       const previousUser=r.activeUser,previousAssistant=r.completion?.aid||r.priorAssistant;
       r.step='paused';r.priorUser=previousUser;r.priorAssistant=previousAssistant;
       r.activeUser=null;r.acceptExistingAssistant=false;r.sawGeneration=false;r.sawSubmission=false;
-      r.completion=null;r.expectedMarker=null;r.expectedMarkerRaw=null;r.freshnessSince=0;
+      r.completion=null;r.expectedMarker=null;r.expectedMarkerRaw=null;r.freshnessSince=0;r.markerRetryAt=0;
     }
-    if(['armed','paused','ready','active'].includes(r.step)){
+    if(r.step==='active'||(['armed','paused','ready'].includes(r.step)&&t.uid&&r.priorUser&&t.uid!==r.priorUser)){
       if(s==='submitted')r.sawSubmission=true;
       if(s==='generating')r.sawGeneration=true;
     }
@@ -540,11 +541,14 @@ function signalState(phase, confidence, reason, title) {
          (s==='finished'&&freshPair(t,r)&&terminalEvidence(r,reason)))){
         if(r.step==='ready')r.count++;
         if(r.step==='paused'&&r.count>=r.settings.max)r.count=0;
-        r.holdKey=null;
+        r.holdKey=null;r.holdEvent=null;r.pauseEvent=null;r.pauseDetail=null;
         r.step='active';r.deadline=Infinity;
         r.activeUser=t.uid;
         render('Watching fresh response — '+r.count+'/'+r.settings.max+' manual follow-ups.');
-      }else return;
+      }else{
+        if(r.step==='paused'&&r.pauseDetail&&r.holdKey!==r.pauseEvent+': '+r.pauseDetail){r.holdEvent=r.pauseEvent;r.holdKey=r.pauseEvent+': '+r.pauseDetail;render('Armed — '+(EVENTS[r.pauseEvent]?.[0]||r.pauseEvent)+': '+r.pauseDetail);}
+        return;
+      }
     }
     if(r.step==='active'){
       if(!r.activeUser&&t.uid&&t.uid!==r.priorUser)r.activeUser=t.uid;
@@ -561,7 +565,7 @@ function signalState(phase, confidence, reason, title) {
         if(now-r.freshnessSince<2500)return;
         hold(r,'invalid',problems.join('; ')+'. Waiting for fresh evidence.');return;
       }
-      r.holdKey=null;r.completion={uid:t.uid,aid:t.aid};r.step='settling';r.until=now+1000;
+      r.holdKey=null;r.holdEvent=null;r.completion={uid:t.uid,aid:t.aid};r.step='settling';r.until=now+1000;
       return;
     }
     if(r.step==='settling'||r.step==='delay'){
@@ -580,8 +584,10 @@ function signalState(phase, confidence, reason, title) {
         }
         return;
       }
+      if(now<(r.markerRetryAt||0))return;
+      r.markerRetryAt=0;
       const m=marker(t.assistant);
-      if(!m.status){hold(r,'invalid','Marker: '+m.reason+'. Waiting for a valid marker or new manual turn.');return;}
+      if(!m.status){hold(r,'invalid','Marker: '+m.reason+'. Waiting for a valid marker or new manual turn.');r.markerRetryAt=now+2000;return;}
       if(r.step==='settling'){
         if(m.milestone)notify('milestone','Milestone reported by the assistant.',r.settings);
         if(!['CONTINUE','WAITING'].includes(m.status)){pause(r,m.status,'Assistant reported '+m.status+'.',t);return;}
@@ -606,7 +612,7 @@ function signalState(phase, confidence, reason, title) {
       }
       if(m.status!==r.expectedMarker||m.raw!==r.expectedMarkerRaw){pause(r,['CONTINUE','WAITING'].includes(m.status)?'invalid':m.status,'Project marker changed during delay.',t);return;}
       // A completed countdown may prepare a draft, never submit it.
-      r.holdKey=null;r.step='ready';r.priorUser=t.uid;r.priorAssistant=t.aid;
+      r.holdKey=null;r.holdEvent=null;r.step='ready';r.priorUser=t.uid;r.priorAssistant=t.aid;
       r.activeUser=null;r.acceptExistingAssistant=false;
       r.sawGeneration=false;r.sawSubmission=false;r.freshnessSince=0;
       r.deadline=Infinity;
@@ -641,8 +647,6 @@ function signalState(phase, confidence, reason, title) {
     host.remove();
   }
   window.addEventListener('pagehide',shutdown,{once:true});
-  // Restore the monitor if a browser back/forward cache resurrects the page.
-  window.addEventListener('pageshow',event=>{if(event.persisted&&!restoreHud)init();},{once:true});
   if(armedRoute){render('Armed — restoring monitoring.');schedule();}
   }
   // One menu command per page, independent of the HUD lifecycle.
@@ -655,6 +659,8 @@ function signalState(phase, confidence, reason, title) {
     if(!inspectLatest&&document.body)init();
     if(inspectLatest)window.prompt('Copy marker diagnostic (no response text or filenames):',inspectLatest());
   });
+  // A cached page was torn down on pagehide; rebuild its HUD from stored intent.
+  window.addEventListener('pageshow',event=>{if(event.persisted&&!restoreHud&&document.body)init();});
   // Only the keyboard guard needs document-start; initialize the panel
   // and the existing observers after the DOM is available.
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});
