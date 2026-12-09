@@ -8,22 +8,23 @@ src.slice(src.indexOf('  function act('),src.indexOf('  function schedule('))+
 src.slice(src.indexOf('  function freshPair('),src.indexOf('  function renderedChildren('));
 const make=new Function(code+`
 let armedRoute='chat',currentRoute='chat',run,acquiring=false,requestToken=0,explicitStart=false;
-let now=10000,signal='finished',pair={uid:'u2',aid:'a2',after:true,assistant:{}},status='CONTINUE',reason='fresh-assistant-terminal-action';
-let drafts=0,releases=0,acquires=0,notices=[],hud='';
+let now=10000,signal='finished',pair={uid:'u2',aid:'a2',after:true,assistant:{}},status='CONTINUE',effort=null,reason='fresh-assistant-terminal-action';
+let drafts=0,reasoningCalls=0,reasoningOK=true,releases=0,acquires=0,notices=[],hud='';
 const Date={now:()=>now},route=()=>currentRoute,phase=()=>signal,turns=()=>pair;
 const document={documentElement:{dataset:{get chatSignalsReason(){return reason;}}}};
 const EVENTS={},notify=(event)=>notices.push(event),render=msg=>hud=msg,acquire=()=>acquires++;
-const marker=()=>({status,raw:status?'[['+status+']]':null,reason:'missing'});
+const marker=()=>({status,raw:status?'[['+status+']]':null,reasoning:effort,reason:'missing'});
+reasoningStep=()=>{reasoningCalls++;return {done:true,ok:reasoningOK,message:'effort result'};};
 const prepareDraft=()=>{drafts++;return 'prepared';},setArmedRoute=v=>armedRoute=v;
 function reset(step='settling',count=0){
   armedRoute=currentRoute='chat';signal='finished';reason='fresh-assistant-terminal-action';
-  pair={uid:'u2',aid:'a2',after:true,assistant:{}};status='CONTINUE';drafts=releases=acquires=0;notices=[];hud='';
+  pair={uid:'u2',aid:'a2',after:true,assistant:{}};status='CONTINUE';effort=null;reasoningOK=true;drafts=reasoningCalls=releases=acquires=0;notices=[];hud='';
   run={route:'chat',step,count,settings:{max:2,delay:3,waitMinutes:3,prepareDraft:true,continuePrompt:'continue'},
     priorUser:'u1',priorAssistant:'a1',activeUser:'u2',completion:{uid:'u2',aid:'a2'},until:now,
     deadline:now-1,sawGeneration:true,release:()=>releases++};
 }
-return {reset,act,stop,advance:n=>now+=n,set:(x)=>{if('signal'in x)signal=x.signal;if('status'in x)status=x.status;if('pair'in x)pair=x.pair;if('route'in x)currentRoute=x.route;if('reason'in x)reason=x.reason;},
-state:()=>({armedRoute,run,drafts,releases,acquires,notices,hud})};
+return {reset,act,stop,advance:n=>now+=n,set:(x)=>{if('signal'in x)signal=x.signal;if('status'in x)status=x.status;if('effort'in x)effort=x.effort;if('reasoningOK'in x)reasoningOK=x.reasoningOK;if('pair'in x)pair=x.pair;if('route'in x)currentRoute=x.route;if('reason'in x)reason=x.reason;},
+state:()=>({armedRoute,run,drafts,reasoningCalls,releases,acquires,notices,hud})};
 `);
 const h=make();let passed=0;
 function check(name,fn){fn();passed++;console.log('PASS '+name);}
@@ -84,5 +85,17 @@ check('reload and kill intent boundary is explicit in source',()=>{
   assert.equal(src.includes("if(event?.type!=='pagehide')setArmedRoute(null)"),true);
   assert.equal(src.includes("const active=explicitStart&&!restored"),true);
   assert.equal(src.includes("function finish("),false);
+});
+check('reasoning change at expiry prevents stale selection and draft',()=>{
+ h.reset();h.set({effort:'HIGH'});h.act();h.set({effort:'MEDIUM'});h.advance(3000);h.act();assert.equal(h.state().run.step,'paused');assert.equal(h.state().reasoningCalls,0);assert.equal(h.state().drafts,0);
+});
+check('valid effort applied once at expiry',()=>{
+ h.reset();h.set({effort:'HIGH'});h.act();assert.equal(h.state().reasoningCalls,0);h.advance(3000);h.act();assert.equal(h.state().reasoningCalls,1);assert.equal(h.state().drafts,1);h.act();assert.equal(h.state().reasoningCalls,1);
+});
+check('unverified effort does not prepare draft',()=>{
+ h.reset();h.set({effort:'HIGH',reasoningOK:false});h.act();h.advance(3000);h.act();assert.equal(h.state().run.step,'ready');assert.equal(h.state().reasoningCalls,1);assert.equal(h.state().drafts,0);
+});
+check('terminal status does not select effort',()=>{
+ h.reset();h.set({effort:'HIGH',status:'QA_REQUIRED'});h.act();assert.equal(h.state().reasoningCalls,0);assert.equal(h.state().drafts,0);
 });
 console.log(passed+' armed-state regressions passed');
