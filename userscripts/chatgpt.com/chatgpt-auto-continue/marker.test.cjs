@@ -60,3 +60,35 @@ for(const [current,effort] of [['Medium','HIGH'],['High','MEDIUM']]){
  const f=fixture('Medium',['Medium','High'],true);assert.equal(select(f.doc,'MEDIUM',{},0).ok,true);assert.equal(f.counts(),'0,0');
 }
 console.log('13 reasoning selector regressions passed');
+
+function sliderFixture(current='Medium',{change=true,close=true,range='2',wrong=false,duplicate=false,focus=true}={}){
+ let open=false,keys=[],selected=current.toLowerCase();
+ const body={},node=(tag,attrs={})=>({tagName:tag,textContent:'',disabled:false,getClientRects:()=>[{}],getAttribute:k=>attrs[k]??null,querySelectorAll:()=>[]});
+ const control=node('BUTTON');
+ control.getAttribute=k=>k==='aria-expanded'?String(open):k==='data-selected-reasoning-effort'?selected:k==='aria-controls'?'menu':k==='id'?'trigger':null;
+ control.dispatchEvent=()=>{open=true;};
+ const menu=node('DIV',{'role':'menu'});menu.isConnected=true;
+ const slider=node('SPAN');
+ slider.getAttribute=k=>({'role':'slider','aria-orientation':'horizontal','aria-valuemin':'0','aria-valuemax':range,'aria-valuenow':wrong?'0':selected==='medium'?'1':'2'}[k]??null);
+ const doc={body,documentElement:{},activeElement:body,defaultView:{PointerEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}},KeyboardEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}}},getElementById:()=>open?menu:null,querySelectorAll:sel=>sel.startsWith('button')?[control]:open?[menu]:[]};
+ slider.focus=()=>{if(focus)doc.activeElement=slider;};
+ slider.dispatchEvent=e=>{keys.push(e.key);if(e.key==='ArrowRight'&&change)selected='high';if(e.key==='ArrowLeft'&&change)selected='medium';if(e.key==='Escape'&&close){open=false;doc.activeElement=control;}};
+ menu.contains=e=>e===slider;menu.querySelectorAll=sel=>sel==='[role="slider"]'?(duplicate?[slider,slider]:[slider]):[];
+ return {doc,keys,selected:()=>selected};
+}
+for(const [current,effort,key] of [['Medium','HIGH','ArrowRight'],['High','MEDIUM','ArrowLeft']]){
+ const f=sliderFixture(current),st={};assert.equal(select(f.doc,effort,st,0).done,false);assert.equal(select(f.doc,effort,st,100).done,false);assert.equal(select(f.doc,effort,st,200).done,false);assert.equal(select(f.doc,effort,st,300).ok,true);assert.equal(f.keys.join(','),key+',Escape');assert.equal(f.selected(),effort.toLowerCase());
+}
+for(const config of [{range:'3'},{wrong:true},{duplicate:true},{focus:false}]){
+ const f=sliderFixture('Medium',config),st={};select(f.doc,'HIGH',st,0);assert.equal(select(f.doc,'HIGH',st,100).ok,false);assert.equal(f.keys.length,0);
+}
+{
+ const f=sliderFixture('Medium',{change:false}),st={};select(f.doc,'HIGH',st,0);select(f.doc,'HIGH',st,100);assert.equal(select(f.doc,'HIGH',st,3200).ok,false);assert.equal(f.keys.join(','),'ArrowRight');
+}
+{
+ const f=sliderFixture('Medium',{close:false}),st={};select(f.doc,'HIGH',st,0);select(f.doc,'HIGH',st,100);select(f.doc,'HIGH',st,200);assert.equal(select(f.doc,'HIGH',st,3300).ok,false);assert.equal(f.keys.join(','),'ArrowRight,Escape');
+}
+{
+ const f=sliderFixture('Medium'),st={};assert.equal(select(f.doc,'KEEP',st,0).ok,true);assert.equal(f.keys.length,0);
+}
+console.log('9 reasoning slider regressions passed');
