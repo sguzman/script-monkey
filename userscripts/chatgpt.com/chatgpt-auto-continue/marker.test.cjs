@@ -14,11 +14,11 @@ const getComputedStyle=()=>({display:'block',visibility:'visible'});
 function e(tag,...children){return {nodeType:1,tagName:tag.toUpperCase(),childNodes:children.map(c=>typeof c==='string'?{nodeType:3,nodeValue:c}:c),shadowRoot:null,matches:s=>s.split(',').includes(tag),hasAttribute:()=>false,getAttribute:()=>null,querySelector:()=>null};}
 const p=t=>e('p',t), r=(...nodes)=>marker(e('div',...nodes));
 return [
- ...['INSTANT','MEDIUM','HIGH','EXTRA_HIGH','KEEP'].map(x=>[r(p('[[REASONING: '+x+']]'),p('[[CONTINUE]]')), 'CONTINUE',x,false]),
+ ...['MEDIUM','HIGH','KEEP'].map(x=>[r(p('[[REASONING: '+x+']]'),p('[[CONTINUE]]')), 'CONTINUE',x,false]),
  [r(p('[[REASONING: HIGH]]'),p('[[MILESTONE]]'),p('[[CONTINUE]]')),'CONTINUE','HIGH',true],
  [r(p('[[REASONING: MEDIUM]]'),p('[[WAITING: 5m]]')),'WAITING','MEDIUM',false],
  [r(p('[[CONTINUE]]')),'CONTINUE',null,false],
- [r(p('[[REASONING: LOW]]'),p('[[CONTINUE]]')),null,null,false],
+ ...['LOW','INSTANT','EXTRA_HIGH'].map(x=>[r(p('[[REASONING: '+x+']]'),p('[[CONTINUE]]')),null,null,false]),
  [r(p('[[REASONING: HIGH]]'),p('[[REASONING: MEDIUM]]'),p('[[CONTINUE]]')),null,null,false],
  [r(p('[[REASONING: HIGH]]'),p('prose'),p('[[CONTINUE]]')),null,null,false],
  [r(e('pre',p('[[REASONING: HIGH]]')),p('[[CONTINUE]]')),'CONTINUE',null,false],
@@ -27,7 +27,7 @@ return [
 for(const [actual,status,effort,milestone] of footer){assert.equal(actual.status,status);assert.equal(actual.reasoning??null,effort);assert.equal(actual.milestone,milestone);}
 console.log(footer.length+' reasoning footer regressions passed');
 const select=new Function(source.slice(source.indexOf('function reasoningStep('),source.indexOf('function formatCountdown('))+';return reasoningStep;')();
-function fixture(current='Medium',levels=['Medium','High','Extra High','Instant']){
+function fixture(current='Medium',levels=['Medium','High']){
  let open=false,clicks=0,choices=0,change=true,ambiguous=false,missing=false;
  const node=(label,attrs={},click=()=>{})=>({textContent:label,disabled:false,getClientRects:()=>[{}],getAttribute:k=>attrs[k]??null,click,matches:()=>false});
  const control=node(current,{},()=>{open=!open;clicks++;});
@@ -43,9 +43,13 @@ function fixture(current='Medium',levels=['Medium','High','Extra High','Instant'
 for(const effort of ['MEDIUM','KEEP']){const f=fixture();assert.equal(select(f.doc,effort,{},0).ok,true);assert.equal(f.counts(),'0,0');}
 for(const issue of ['ambiguous','missing']){const f=fixture();f[issue]();assert.equal(select(f.doc,'HIGH',{},0).ok,false);assert.equal(f.counts(),'0,0');}
 {
- const f=fixture('Medium',['Medium','High']),st={};select(f.doc,'EXTRA_HIGH',st,0);assert.equal(select(f.doc,'EXTRA_HIGH',st,100).ok,false);assert.equal(f.counts(),'1,0');
+ const f=fixture('Medium',['Medium']),st={};select(f.doc,'HIGH',st,0);assert.equal(select(f.doc,'HIGH',st,100).done,false);assert.equal(select(f.doc,'HIGH',st,3100).ok,false);assert.equal(f.counts(),'1,0');
 }
 {
  const f=fixture(),st={};f.noChange();select(f.doc,'HIGH',st,0);select(f.doc,'HIGH',st,100);assert.equal(select(f.doc,'HIGH',st,3200).ok,false);assert.equal(f.counts(),'1,1');
 }
-console.log('7 reasoning selector regressions passed');
+for(const effort of ['INSTANT','EXTRA_HIGH']){const f=fixture('Medium',['Medium','High','Instant','Extra High']);assert.equal(select(f.doc,effort,{},0).ok,false);assert.equal(f.counts(),'0,0');}
+{
+ const f=fixture('High'),st={};assert.equal(select(f.doc,'MEDIUM',st,0).done,false);assert.equal(select(f.doc,'MEDIUM',st,100).done,false);assert.equal(select(f.doc,'MEDIUM',st,200).ok,true);assert.equal(f.counts(),'1,1');
+}
+console.log('10 reasoning selector regressions passed');
