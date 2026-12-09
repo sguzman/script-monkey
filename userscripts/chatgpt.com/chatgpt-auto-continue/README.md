@@ -68,3 +68,7 @@ Synthetic footer, selector, and state-machine regressions cover valid and invali
 ### Observed composer trigger (v0.2.12)
 
 The user supplied live Firefox markup showing a composer button with `data-composer-navigation-target="reasoning"`, `data-selected-reasoning-effort="medium"`, `aria-haspopup="menu"`, and `aria-label="Select ChatGPT model"`. The adapter now identifies this button without relying on obfuscated CSS classes and verifies the selected effort using its explicit data attribute. The observed Radix-style trigger is opened with a targeted pointerdown. The open-menu option HTML was not supplied; option discovery still requires exact identifiable Medium/High menu items. Live switching remains to be tested. Prompt submission remains manual.
+
+### v0.2.13: built-in reasoning diagnostic
+
+After a failed reasoning transition, use Tampermonkey → Copy reasoning diagnostic. The script captures a bounded structural snapshot while the popup is open; no developer tools or timed copying are required. The snapshot contains selected control attributes and allowlisted labels, not conversation text or full HTML. This release is diagnostic-only: the slider interaction still requires evidence and live testing.
