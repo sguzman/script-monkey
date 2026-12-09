@@ -92,3 +92,29 @@ for(const config of [{range:'3'},{wrong:true},{duplicate:true},{focus:false}]){
  const f=sliderFixture('Medium'),st={};assert.equal(select(f.doc,'KEEP',st,0).ok,true);assert.equal(f.keys.length,0);
 }
 console.log('9 reasoning slider regressions passed');
+
+const draft=new Function(source.slice(source.indexOf('  function prepareDraft('),source.indexOf('  // Arming is user intent'))+';return prepareDraft;')();
+function draftFixture({focused='trigger',existing=false,attachment=false,busy=false,focusWorks=true}={}){
+ const body={},trigger={},other={},form={querySelector:()=>attachment||busy?{}:null,querySelectorAll:()=>[]};
+ const input={isContentEditable:true,textContent:existing?'existing text':'',getClientRects:()=>[{}],closest:()=>form,querySelector:()=>null};
+ let writes=0;
+ const doc={body,documentElement:{},activeElement:focused==='trigger'?trigger:focused==='other'?other:body,querySelectorAll:()=>[input],execCommand:(cmd,ui,text)=>{writes++;input.textContent=text;}};
+ input.focus=()=>{if(focusWorks)doc.activeElement=input;};
+ return {doc,trigger,input,writes:()=>writes};
+}
+{
+ const f=draftFixture();assert.equal(draft(f.doc,'continue',f.trigger),'Draft prepared — review and send manually.');assert.equal(f.writes(),1);
+}
+for(const cfg of [{focused:'other'},{existing:true},{attachment:true},{busy:true},{focusWorks:false}]){
+ const f=draftFixture(cfg);draft(f.doc,'continue',f.trigger);assert.equal(f.writes(),0);
+}
+{
+ const f=draftFixture();draft(f.doc,'continue');assert.equal(f.writes(),0);
+}
+{
+ const f=sliderFixture('Medium'),st={};select(f.doc,'HIGH',st,0);select(f.doc,'HIGH',st,100);select(f.doc,'HIGH',st,200);const result=select(f.doc,'HIGH',st,300);assert.equal(result.focusReturn,f.doc.activeElement);
+}
+{
+ const f=sliderFixture('Medium');const result=select(f.doc,'MEDIUM',{},0);assert.equal(result.focusReturn,null);
+}
+console.log('9 focus restoration regressions passed');
