@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.2.12
+// @version      0.2.13
 // @description  Manual-only project status and waiting countdown using Chat Signals. Applies optional reasoning recommendations and prepares an unsent draft. Never submits prompts.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -28,6 +28,26 @@ function parseReasoning(line) {
   const m = /^\[\[REASONING: (MEDIUM|HIGH|KEEP)\]\]$/.exec(String(line).trim());
   return m ? m[1] : null;
 }
+// Keep a bounded structural snapshot locally; never include conversation,
+// form values, arbitrary page text, URLs, or full HTML.
+let reasoningDiagnostic=null;
+function captureReasoningDiagnostic(doc, control, target, stage) {
+  try {
+    const visible=e=>e.getClientRects().length>0;
+    const attrs=['role','type','data-testid','data-state','data-orientation','data-selected-reasoning-effort','aria-expanded','aria-haspopup','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext','aria-orientation','aria-checked','aria-selected','min','max','step','tabindex'];
+    const safeText=v=>/^(?:medium|high|low|instant|extra high|standard|extended|thinking|reasoning|select chatgpt model|[0-9]+(?:\.[0-9]+)?)$/i.test(v||'')?v:null;
+    const describe=e=>{
+      const out={tag:e.tagName.toLowerCase()};
+      for(const k of attrs){const v=e.getAttribute(k);if(v!==null&&/^[a-z0-9_. -]{1,100}$/i.test(v))out[k]=v;}
+      for(const k of ['aria-label','title']){const v=safeText(e.getAttribute(k));if(v)out[k]=v;}
+      const text=safeText(String(e.textContent||'').trim());if(text)out.label=text;
+      return out;
+    };
+    const all=Array.from(doc.querySelectorAll('[role="slider"],input[type="range"],[role="menu"],[role="listbox"],[role="dialog"],[data-radix-popper-content-wrapper],[data-radix-slider-root]')).filter(visible).slice(0,20);
+    const roots=all.map(e=>({root:describe(e),children:Array.from(e.querySelectorAll('button,input,[role],[data-state],[data-orientation],span,label')).filter(visible).slice(0,60).map(describe)}));
+    reasoningDiagnostic={version:'0.2.13',target,stage,trigger:describe(control),roots};
+  }catch{/* diagnostic must never interfere with normal behavior */}
+}
 // Use only a uniquely identifiable native reasoning control; never guess
 // from arbitrary page buttons or change the model through a different picker.
 function reasoningStep(doc, effort, state, now) {
@@ -53,6 +73,7 @@ function reasoningStep(doc, effort, state, now) {
       if(active&&active!==doc.body&&active!==doc.documentElement&&active!==control&&!active.matches('#prompt-textarea,[data-composer-markdown]'))return fail('Another control is focused.');
       if(control.getAttribute('aria-expanded')==='true')return fail('Reasoning menu already open.');
       if(Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"]')).some(visible))return fail('Another menu is open.');
+      reasoningDiagnostic=null;
       state.stage='opening';state.deadline=now+3000;
       // Radix menu triggers typically open on pointerdown, not click.
       // Dispatch only on the observed reasoning button, never the composer.
@@ -61,7 +82,8 @@ function reasoningStep(doc, effort, state, now) {
       }else control.click();
       return {done:false,message:'Opening reasoning selector for '+target+'…'};
     }
-    if(now>=state.deadline)return fail('Reasoning selection could not be verified.');
+    captureReasoningDiagnostic(doc,control,target,state.stage);
+    if(now>=state.deadline)return fail('Reasoning selection could not be verified. Copy reasoning diagnostic using the Tampermonkey menu.');
     if(state.stage==='opening'){
       const id=control.getAttribute('aria-controls');
       const linked=id?doc.getElementById(id):null;
@@ -170,7 +192,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v1';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.12</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label>Apply reasoning recommendation <input id="autoReasoning" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.13</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label>Apply reasoning recommendation <input id="autoReasoning" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -312,7 +334,7 @@ function signalState(phase, confidence, reason, title) {
     let tail=[];
     const t=turns();
     const result=marker(t.assistant,details=>{tail=details;});
-    return JSON.stringify({version:'0.2.12',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
+    return JSON.stringify({version:'0.2.13',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
   };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);
@@ -742,6 +764,10 @@ function signalState(phase, confidence, reason, title) {
     if(!document.body)return;
     if(!restoreHud)init();
     restoreHud?.();
+  });
+  GM_registerMenuCommand('Copy reasoning diagnostic',()=>{
+    if(!reasoningDiagnostic){window.alert('No reasoning diagnostic captured yet. Run one Medium/High transition test first.');return;}
+    window.prompt('Copy this diagnostic and send it in the chat:',JSON.stringify(reasoningDiagnostic,null,2));
   });
   GM_registerMenuCommand('Inspect latest response marker',()=>{
     if(!inspectLatest&&document.body)init();
