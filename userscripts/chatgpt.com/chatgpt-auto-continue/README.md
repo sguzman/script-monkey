@@ -1,6 +1,6 @@
 # ChatGPT Auto-Continue — manual dry run
 
-Version 0.2.12 provides a movable, collapsible, dismissible reminder HUD, optional next-turn reasoning selection, and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
+Version 0.2.15 provides a movable, collapsible, dismissible reminder HUD, optional next-turn reasoning selection, and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
 
 [Install or update the userscript](https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js)
 
@@ -76,3 +76,7 @@ After a failed reasoning transition, use Tampermonkey → Copy reasoning diagnos
 ### v0.2.14: reasoning slider adapter
 
 The live v0.2.13 diagnostic confirms the opened native menu contains one horizontal ARIA slider with min 0, max 2, and current value 1 for Medium. The adapter recognizes that structure and uses one targeted ArrowRight (Medium to High) or ArrowLeft (High to Medium), verifying the trigger's explicit selected effort and popup closure before preparing a draft. High at index 2 is an inference, not a live-verified mapping; a mismatching scale, unavailable focus, ambiguous slider, failed verification, or unclosed popup prevents draft preparation. KEEP does not interact with the selector. No prompt is submitted. Live Firefox QA is pending.
+
+### v0.2.15: verified reasoning focus handoff
+
+Live user screenshots confirmed High → Medium with draft preparation, and Medium → High with successful verification but a focused control blocking draft preparation. A successful actual reasoning transition now allows draft preparation to reclaim focus from the exact verified reasoning trigger, without allowing unrelated controls to be overridden. Existing drafts, attachments, busy composers, and failed focus checks remain protected. This is a targeted fix; live draft handoff in both directions remains to be checked. The script still never submits prompts.
