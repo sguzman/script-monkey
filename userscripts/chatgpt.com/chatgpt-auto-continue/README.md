@@ -1,6 +1,6 @@
 # ChatGPT Auto-Continue — manual dry run
 
-Version 0.2.11 provides a movable, collapsible, dismissible reminder HUD, optional next-turn reasoning selection, and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
+Version 0.2.12 provides a movable, collapsible, dismissible reminder HUD, optional next-turn reasoning selection, and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
 
 [Install or update the userscript](https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js)
 
@@ -61,6 +61,10 @@ The marker parser recognizes standalone terminal status blocks even when a rende
 
 Authoring checks: JavaScript syntax compilation, explicit and default wait durations, countdown formatting, invalid marker rejection, static absence of submission/network operations and Ready state transition passed. v0.2.0 countdown and Ready notification were confirmed by the user in a live chat. v0.2.1 syntax and eight mocked draft-preparation checks passed. Live draft preparation was subsequently confirmed in v0.2.8 during the attachment regression tests.
 
-### v0.2.11 reasoning QA
+### v0.2.12 reasoning QA
 
 Synthetic footer, selector, and state-machine regressions cover valid and invalid tags, duplicate tags, missing/ambiguous controls, unavailable options, unchanged effort, verification failure and stale recommendations. The native ChatGPT selector and its labels have not yet been verified in a live browser. Test High → Medium and Medium → High in an armed chat, confirm the displayed native selection and unsent draft, then test KEEP and a terminal status. If the HUD reports a missing selector, inspect the live native reasoning control before expanding the adapter. No automatic prompt submission is introduced.
+
+### Observed composer trigger (v0.2.12)
+
+The user supplied live Firefox markup showing a composer button with `data-composer-navigation-target="reasoning"`, `data-selected-reasoning-effort="medium"`, `aria-haspopup="menu"`, and `aria-label="Select ChatGPT model"`. The adapter now identifies this button without relying on obfuscated CSS classes and verifies the selected effort using its explicit data attribute. The observed Radix-style trigger is opened with a targeted pointerdown. The open-menu option HTML was not supplied; option discovery still requires exact identifiable Medium/High menu items. Live switching remains to be tested. Prompt submission remains manual.
