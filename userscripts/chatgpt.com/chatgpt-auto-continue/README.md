@@ -72,3 +72,7 @@ The user supplied live Firefox markup showing a composer button with `data-compo
 ### v0.2.13: built-in reasoning diagnostic
 
 After a failed reasoning transition, use Tampermonkey → Copy reasoning diagnostic. The script captures a bounded structural snapshot while the popup is open; no developer tools or timed copying are required. The snapshot contains selected control attributes and allowlisted labels, not conversation text or full HTML. This release is diagnostic-only: the slider interaction still requires evidence and live testing.
+
+### v0.2.14: reasoning slider adapter
+
+The live v0.2.13 diagnostic confirms the opened native menu contains one horizontal ARIA slider with min 0, max 2, and current value 1 for Medium. The adapter recognizes that structure and uses one targeted ArrowRight (Medium to High) or ArrowLeft (High to Medium), verifying the trigger's explicit selected effort and popup closure before preparing a draft. High at index 2 is an inference, not a live-verified mapping; a mismatching scale, unavailable focus, ambiguous slider, failed verification, or unclosed popup prevents draft preparation. KEEP does not interact with the selector. No prompt is submitted. Live Firefox QA is pending.
