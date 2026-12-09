@@ -27,14 +27,15 @@ return [
 for(const [actual,status,effort,milestone] of footer){assert.equal(actual.status,status);assert.equal(actual.reasoning??null,effort);assert.equal(actual.milestone,milestone);}
 console.log(footer.length+' reasoning footer regressions passed');
 const select=new Function(source.slice(source.indexOf('function reasoningStep('),source.indexOf('function formatCountdown('))+';return reasoningStep;')();
-function fixture(current='Medium',levels=['Medium','High']){
+function fixture(current='Medium',levels=['Medium','High'],native=false){
  let open=false,clicks=0,choices=0,change=true,ambiguous=false,missing=false;
  const node=(label,attrs={},click=()=>{})=>({textContent:label,disabled:false,getClientRects:()=>[{}],getAttribute:k=>attrs[k]??null,click,matches:()=>false});
  const control=node(current,{},()=>{open=!open;clicks++;});
- control.getAttribute=k=>k==='aria-expanded'?String(open):k==='aria-controls'?'effort-menu':null;
- const menu=node('');menu.querySelectorAll=()=>levels.map(label=>node(label,{},()=>{choices++;if(change)control.textContent=label;open=false;}));
+ control.getAttribute=k=>k==='aria-expanded'?String(open):k==='aria-controls'?'effort-menu':k==='data-selected-reasoning-effort'&&native?current.toLowerCase():k==='id'?'radix-trigger':null;
+ control.dispatchEvent=e=>{if(e.type==='pointerdown'){open=true;clicks++;}};
+ const menu=node('');menu.querySelectorAll=()=>levels.map(label=>node(label,{},()=>{choices++;if(change){control.textContent=label;current=label;}open=false;}));
  const body={};
- const doc={body,activeElement:body,documentElement:{},getElementById:()=>open?menu:null,querySelectorAll:sel=>sel.startsWith('button')?(missing?[]:ambiguous?[control,control]:[control]):open?[menu]:[]};
+ const doc={body,activeElement:body,documentElement:{},defaultView:{PointerEvent:class{constructor(type,opts){this.type=type;Object.assign(this,opts);}}},getElementById:()=>open?menu:null,querySelectorAll:sel=>sel.startsWith('button')?(missing?[]:ambiguous?[control,control]:native&&!sel.includes('button[data-composer-navigation-target="reasoning"][data-selected-reasoning-effort]')?[]:[control]):open?[menu]:[]};
  return {doc,counts:()=>[clicks,choices].join(','),ambiguous:()=>ambiguous=true,missing:()=>missing=true,noChange:()=>change=false};
 }
 {
@@ -52,4 +53,10 @@ for(const effort of ['INSTANT','EXTRA_HIGH']){const f=fixture('Medium',['Medium'
 {
  const f=fixture('High'),st={};assert.equal(select(f.doc,'MEDIUM',st,0).done,false);assert.equal(select(f.doc,'MEDIUM',st,100).done,false);assert.equal(select(f.doc,'MEDIUM',st,200).ok,true);assert.equal(f.counts(),'1,1');
 }
-console.log('10 reasoning selector regressions passed');
+for(const [current,effort] of [['Medium','HIGH'],['High','MEDIUM']]){
+ const f=fixture(current,['Medium','High'],true),st={};assert.equal(select(f.doc,effort,st,0).done,false);assert.equal(select(f.doc,effort,st,100).done,false);assert.equal(select(f.doc,effort,st,200).ok,true);assert.equal(f.counts(),'1,1');
+}
+{
+ const f=fixture('Medium',['Medium','High'],true);assert.equal(select(f.doc,'MEDIUM',{},0).ok,true);assert.equal(f.counts(),'0,0');
+}
+console.log('13 reasoning selector regressions passed');
