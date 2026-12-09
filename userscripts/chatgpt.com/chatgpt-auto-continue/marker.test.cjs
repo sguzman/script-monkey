@@ -26,7 +26,7 @@ return [
 ];`)();
 for(const [actual,status,effort,milestone] of footer){assert.equal(actual.status,status);assert.equal(actual.reasoning??null,effort);assert.equal(actual.milestone,milestone);}
 console.log(footer.length+' reasoning footer regressions passed');
-const select=new Function(source.slice(source.indexOf('function reasoningStep('),source.indexOf('function formatCountdown('))+';return reasoningStep;')();
+const select=new Function(source.slice(source.indexOf('let reasoningDiagnostic=null;'),source.indexOf('function formatCountdown('))+';return reasoningStep;')();
 function fixture(current='Medium',levels=['Medium','High'],native=false){
  let open=false,clicks=0,choices=0,change=true,ambiguous=false,missing=false;
  const node=(label,attrs={},click=()=>{})=>({textContent:label,disabled:false,getClientRects:()=>[{}],getAttribute:k=>attrs[k]??null,click,matches:()=>false});
