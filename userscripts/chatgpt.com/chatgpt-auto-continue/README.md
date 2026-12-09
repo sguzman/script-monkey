@@ -79,4 +79,17 @@ The live v0.2.13 diagnostic confirms the opened native menu contains one horizon
 
 ### v0.2.15: verified reasoning focus handoff
 
-Live user screenshots confirmed High → Medium with draft preparation, and Medium → High with successful verification but a focused control blocking draft preparation. A successful actual reasoning transition now allows draft preparation to reclaim focus from the exact verified reasoning trigger, without allowing unrelated controls to be overridden. Existing drafts, attachments, busy composers, and failed focus checks remain protected. This is a targeted fix; live draft handoff in both directions remains to be checked. The script still never submits prompts.
+Live user screenshots confirmed High → Medium with draft preparation, and Medium → High with successful verification but a focused control blocking draft preparation. A successful actual reasoning transition now allows draft preparation to reclaim focus from the exact verified reasoning trigger, without allowing unrelated controls to be overridden. Existing drafts, attachments, busy composers, and failed focus checks remain protected. This is a targeted fix. Live draft handoff in both directions was subsequently confirmed on v0.2.15 (see below). The script still never submits prompts.
+
+
+### Reasoning feature acceptance — 2026-12-09
+
+Firefox/Tampermonkey, v0.2.15, live user QA:
+
+| Test | Result | Evidence |
+| --- | --- | --- |
+| High → Medium | PASS | User screenshots show Medium verified in HUD and populated continuation composer. |
+| Medium → High | PASS | User screenshots show High verified in HUD and populated continuation composer. |
+| KEEP | PASS | User confirmed the KEEP test succeeded and submitted the next turn. |
+
+The approved reasoning-selection feature is complete: Medium, High and Keep only, with automatic effort switching and unsent continuation draft preparation. No automatic submission was added. 110 synthetic regressions passed during v0.2.15 implementation. Other historical QA items outside this feature retain their existing status; no additional live terminal-status test is claimed here. No script update is required for this documentation-only closeout.
