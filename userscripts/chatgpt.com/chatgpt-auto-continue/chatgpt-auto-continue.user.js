@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.2.9
-// @description  Manual-only project status and waiting countdown using Chat Signals. Optionally prepares an unsent draft. Never submits prompts.
+// @version      0.2.10
+// @description  Manual-only project status and waiting countdown using Chat Signals. Applies optional reasoning recommendations and prepares an unsent draft. Never submits prompts.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
 // @updateURL    https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js
@@ -23,6 +23,64 @@ function parseWaitSeconds(line) {
 function parseStatus(line) {
   const m = /^\[\[(CONTINUE|ALL_DONE|QA_REQUIRED|INPUT_REQUIRED|BLOCKED|WAITING|CONTEXT_LIMIT)\]\]$/.exec(String(line).trim());
   return m ? m[1] : parseWaitSeconds(line) !== null ? 'WAITING' : null;
+}
+function parseReasoning(line) {
+  const m = /^\[\[REASONING: (INSTANT|MEDIUM|HIGH|EXTRA_HIGH|KEEP)\]\]$/.exec(String(line).trim());
+  return m ? m[1] : null;
+}
+// Use only a uniquely identifiable native reasoning control; never guess
+// from arbitrary page buttons or change the model through a different picker.
+function reasoningStep(doc, effort, state, now) {
+  if (!effort || effort === 'KEEP') return {done:true,ok:true,message:'Reasoning unchanged.'};
+  const labels={INSTANT:'Instant',MEDIUM:'Medium',HIGH:'High',EXTRA_HIGH:'Extra High'};
+  const target=labels[effort];
+  if(!target)return {done:true,ok:false,message:'Unknown reasoning recommendation.'};
+  const norm=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase();
+  const visible=e=>e.getClientRects().length&&!e.disabled&&e.getAttribute('aria-disabled')!=='true';
+  const values=e=>[e.textContent,e.getAttribute('aria-label'),e.getAttribute('title')].map(norm);
+  const matches=(e,label)=>values(e).some(v=>v===norm(label)||v===norm('Thinking effort: '+label)||v===norm('Reasoning effort: '+label)||v===norm('Thinking: '+label));
+  const fail=message=>({done:true,ok:false,message:message+' Set '+target+' manually.'});
+  const selector='button[data-testid="composer-thinking-effort-button"],button[data-testid="thinking-effort-button"],button[data-testid="reasoning-effort-button"],button[aria-label="Thinking effort"],button[aria-label="Reasoning effort"],button[aria-label^="Thinking effort:"],button[aria-label^="Reasoning effort:"]';
+  try {
+    const controls=Array.from(doc.querySelectorAll(selector)).filter(visible);
+    if(controls.length!==1)return fail('Reasoning control missing or ambiguous.');
+    const control=controls[0];
+    if(matches(control,target))return {done:true,ok:true,message:'Reasoning: '+target+' verified.'};
+    if(!state.stage){
+      const active=doc.activeElement;
+      if(active&&active!==doc.body&&active!==doc.documentElement&&active!==control&&!active.matches('#prompt-textarea,[data-composer-markdown]'))return fail('Another control is focused.');
+      if(control.getAttribute('aria-expanded')==='true')return fail('Reasoning menu already open.');
+      if(Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"]')).some(visible))return fail('Another menu is open.');
+      state.stage='opening';state.deadline=now+3000;
+      control.click();
+      return {done:false,message:'Opening reasoning selector for '+target+'…'};
+    }
+    if(now>=state.deadline)return fail('Reasoning selection could not be verified.');
+    if(state.stage==='opening'){
+      const id=control.getAttribute('aria-controls');
+      const linked=id?doc.getElementById(id):null;
+      const menus=linked&&visible(linked)?[linked]:Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"]')).filter(visible);
+      if(menus.length===0)return {done:false,message:'Waiting for reasoning menu…'};
+      if(menus.length!==1)return fail('Reasoning menu ambiguous.');
+      const options=Array.from(menus[0].querySelectorAll('[role="menuitemradio"],[role="menuitem"],[role="option"]')).filter(visible);
+      const known=options.filter(e=>Object.values(labels).some(label=>matches(e,label)));
+      if(known.length<2)return {done:false,message:'Waiting for identifiable reasoning options…'};
+      const hits=known.filter(e=>matches(e,target));
+      if(hits.length!==1)return fail('Requested reasoning level unavailable or ambiguous.');
+      const item=hits[0];
+      if(item.getAttribute('aria-checked')==='true'||item.getAttribute('aria-selected')==='true'){
+        // Do not click an already-selected item or leave an opened menu
+        // as if composer preparation were safe.
+        state.stage='verifying';state.deadline=now+3000;
+        control.click();
+      }else{
+        state.stage='verifying';state.deadline=now+3000;
+        item.click();
+      }
+      return {done:false,message:'Verifying '+target+'…'};
+    }
+    return {done:false,message:'Verifying '+target+'…'};
+  }catch{return fail('Reasoning selector unavailable.');}
 }
 function formatCountdown(seconds) {
   const minutes = Math.floor(seconds/60);
@@ -89,7 +147,7 @@ function signalState(phase, confidence, reason, title) {
     let old;
     try { old=GM_getValue('auto-continue-settings-v1', {}); } catch { old={}; }
     const bounded=(v,fallback,min,max)=>Number.isInteger(Number(v)) && Number(v)>=min && Number(v)<=max ? Number(v):fallback;
-    return {max:bounded(old?.max,30,1,100),delay:bounded(old?.delay,3,1,60),waitMinutes:bounded(old?.waitMinutes,3,1,60),prepareDraft:old?.prepareDraft!==false,continuePrompt:typeof old?.continuePrompt==='string'&&old.continuePrompt.trim()&&old.continuePrompt.trim()!==legacyPrompt?old.continuePrompt.trim():defaultPrompt,
+    return {max:bounded(old?.max,30,1,100),delay:bounded(old?.delay,3,1,60),waitMinutes:bounded(old?.waitMinutes,3,1,60),prepareDraft:old?.prepareDraft!==false,autoReasoning:old?.autoReasoning!==false,continuePrompt:typeof old?.continuePrompt==='string'&&old.continuePrompt.trim()&&old.continuePrompt.trim()!==legacyPrompt?old.continuePrompt.trim():defaultPrompt,
       alerts:Object.fromEntries(Object.entries(defaults.alerts).map(([k,v])=>[k,
         Array.isArray(old?.alerts?.[k]) ? [old.alerts[k][0]===true,old.alerts[k][1]===true]:v.slice()]))};
   }
@@ -102,7 +160,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v1';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.9</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.10</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label>Apply reasoning recommendation <input id="autoReasoning" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -167,6 +225,8 @@ function signalState(phase, confidence, reason, title) {
   el('resetPrompt').addEventListener('click',()=>{cfg.continuePrompt=defaultPrompt;el('continuePrompt').value=defaultPrompt;save();});
   el('prepareDraft').checked=cfg.prepareDraft;
   el('prepareDraft').addEventListener('change',()=>{cfg.prepareDraft=el('prepareDraft').checked;save();});
+  el('autoReasoning').checked=cfg.autoReasoning;
+  el('autoReasoning').addEventListener('change',()=>{cfg.autoReasoning=el('autoReasoning').checked;save();});
   for(const [key,[name]] of Object.entries(EVENTS)){
     const tr=document.createElement('tr'), td=document.createElement('td');td.textContent=name;tr.append(td);
     for(let i=0;i<2;i++){
@@ -242,7 +302,7 @@ function signalState(phase, confidence, reason, title) {
     let tail=[];
     const t=turns();
     const result=marker(t.assistant,details=>{tail=details;});
-    return JSON.stringify({version:'0.2.9',status:result.status,reason:result.reason,tail},null,2);
+    return JSON.stringify({version:'0.2.10',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
   };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);
@@ -379,7 +439,8 @@ function signalState(phase, confidence, reason, title) {
       if(!blocked&&block&&end>start&&!node.shadowRoot&&plain(node)){
         const value=parts.slice(start,end).join('').trim();
         const status=parseStatus(value);
-        if(status||value==='[[MILESTONE]]')candidates.push({start,end,status,raw:value});
+        const reasoning=parseReasoning(value);
+        if(status||reasoning||/^\[\[REASONING\b/.test(value)||value==='[[MILESTONE]]')candidates.push({start,end,status,reasoning,raw:value});
       }
     }
     walk(assistant);
@@ -405,9 +466,18 @@ function signalState(phase, confidence, reason, title) {
       return invalid('status block is not final; '+detail+'; trailing runs '+tail.length+' ['+signature+']');
       }
     }
-    const milestone=candidates.some(c=>!c.status&&c.end<=last.start&&
+    const milestone=candidates.some(c=>c.raw==='[[MILESTONE]]'&&c.end<=last.start&&
       !parts.slice(c.end,last.start).join('').trim());
-    return {status:last.status,raw:last.raw,milestone,reason:'recognized'};
+    const tags=Array.from(new Map(candidates.filter(c=>/^\[\[REASONING\b/.test(c.raw)).map(c=>[c.start+':'+c.end,c])).values());
+    let reasoning=null;
+    if(tags.length){
+      const tag=tags[0];
+      if(tags.length!==1||!tag.reasoning||tag.end>last.start)return invalid('invalid or conflicting reasoning tag; '+detail);
+      const gap=parts.slice(tag.end,last.start).join('').trim();
+      if(gap&&!(milestone&&gap==='[[MILESTONE]]'))return invalid('reasoning tag not in footer; '+detail);
+      reasoning=tag.reasoning;
+    }
+    return {status:last.status,raw:last.raw,milestone,reasoning,reason:'recognized'};
   }
   // This is the sole composer-write path. It inserts a literal draft once,
   // never triggers a send control, form submission, or keyboard event.
@@ -594,6 +664,8 @@ function signalState(phase, confidence, reason, title) {
         if(r.count>=r.settings.max){pause(r,'budget','Manual follow-up budget exhausted; a new manual turn starts a fresh budget.',t);return;}
         r.expectedMarker=m.status;
         r.expectedMarkerRaw=m.raw;
+        r.expectedReasoning=m.reasoning;
+        r.reasoningAttempt={};
         r.lastCountdown=null;
         r.step='delay';
         if(m.status==='WAITING'){
@@ -610,13 +682,19 @@ function signalState(phase, confidence, reason, title) {
         }
         return;
       }
-      if(m.status!==r.expectedMarker||m.raw!==r.expectedMarkerRaw){pause(r,['CONTINUE','WAITING'].includes(m.status)?'invalid':m.status,'Project marker changed during delay.',t);return;}
+      if(m.status!==r.expectedMarker||m.raw!==r.expectedMarkerRaw||m.reasoning!==r.expectedReasoning){pause(r,['CONTINUE','WAITING'].includes(m.status)?'invalid':m.status,'Project marker changed during delay.',t);return;}
+      // Apply the fresh recommendation once, before preparing an unsent draft.
+      // Each asynchronous UI transition is guarded by the normal turn checks.
+      const reasoning=r.settings.autoReasoning===false||!m.reasoning||m.reasoning==='KEEP'
+        ?{done:true,ok:true,message:m.reasoning&&m.reasoning!=='KEEP'?'Recommended reasoning: '+m.reasoning+' (automatic selection off).':''}
+        :reasoningStep(document,m.reasoning,r.reasoningAttempt,now);
+      if(!reasoning.done){render(reasoning.message);return;}
       // A completed countdown may prepare a draft, never submit it.
       r.holdKey=null;r.holdEvent=null;r.step='ready';r.priorUser=t.uid;r.priorAssistant=t.aid;
       r.activeUser=null;r.acceptExistingAssistant=false;
       r.sawGeneration=false;r.sawSubmission=false;r.freshnessSince=0;
       r.deadline=Infinity;
-      const detail=r.settings.prepareDraft?prepareDraft(document,r.settings.continuePrompt):'Manually enter and send the continuation prompt.';
+      const detail=[reasoning.message,reasoning.ok&&r.settings.prepareDraft?prepareDraft(document,r.settings.continuePrompt):'Manually review reasoning and enter/send the continuation prompt.'].filter(Boolean).join(' ');
       render('Ready — '+detail+' '+r.count+'/'+r.settings.max+' manual follow-ups.');
       notify('ready','Countdown finished. '+detail,r.settings);
     }
