@@ -1,6 +1,6 @@
 # ChatGPT Auto-Continue — manual dry run
 
-Version 0.2.15 provides a movable, collapsible, dismissible reminder HUD, optional next-turn reasoning selection, and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
+Version 0.3.0 provides a movable, collapsible, dismissible reminder HUD, optional next-turn reasoning selection, and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
 
 [Install or update the userscript](https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js)
 
@@ -33,7 +33,7 @@ End each project-related response with exactly one plain, standalone final parag
 | `[[WAITING]]` | External dependency pending; use the configured default waiting interval when no meaningful interval can be estimated |
 | `[[CONTEXT_LIMIT]]` | Preserve work and hand off to a new chat |
 
-Before the final status, emit a separate plain paragraph `[[REASONING: MEDIUM]]`, `[[REASONING: HIGH]]`, or `[[REASONING: KEEP]]` recommending effort for the **next** turn. Prefer Medium for routine work, High for complex analysis or repeated failed attempts, and KEEP when no change is needed. Do not recommend any other reasoning level. Older replies without this tag remain supported. Place the reasoning paragraph before the optional milestone and final status, with blank lines between them.
+Replace only your **Adaptive reasoning strength** section with [this ready-to-paste text](adaptive-reasoning.txt). The accepted efforts are `MEDIUM`, `HIGH`, `EXTRA_HIGH`, `MAX` and `KEEP`. Use the underscore in `EXTRA_HIGH`. The budget rule is a recommendation in the instructions. An explicit repeat is honored. KEEP and older replies without a tag leave the current effort alone, even at Max.
 
 Optionally emit a separate plain paragraph `[[MILESTONE]]` immediately before the final status. Put a blank line before each marker so Markdown creates separate paragraphs. Do not quote, bold, or put markers in code. Explain the required human action before the marker. Do not claim you know the exact context budget if unavailable. Marker claims are model assertions, not independent proof of completed work.
 
@@ -44,10 +44,30 @@ Use WAITING only for a real external dependency when polling is appropriate and 
 
 - Explicit valid WAITING durations take precedence over the default, and the countdown displays the source (`agent` or `default`). CONTINUE also displays a countdown.
 - At expiry the same conversation, fresh reply and exact marker must still match. The HUD announces Ready once, then waits for the next manual turn without a ready-state deadline.
-- With draft preparation enabled, the script attempts one literal `continue` insertion after a verified countdown expiry. It skips existing text, non-text content, attachments, ambiguous composers and other focused controls. If insertion is unavailable or unconfirmed, review the composer and type manually. Disable the checkbox for read-only reminders. There are no simulated send clicks, keyboard events, submissions, automatic retries, API requests or automatic navigation. When automatic reasoning is enabled, only the uniquely identified native reasoning control and exact option may receive clicks. Missing, ambiguous, unsupported, or unverified selection stops draft preparation and displays the requested level for manual review. No tag or KEEP leaves the current effort unchanged. The script does not switch models and never selects any reasoning level other than Medium or High. Unsupported tags fail closed.
+- With draft preparation enabled, the script attempts one literal `continue` insertion after a verified countdown expiry. It skips existing text, non-text content, attachments, ambiguous composers and other focused controls. If insertion is unavailable or unconfirmed, review the composer and type manually. Disable the checkbox for read-only reminders. There are no simulated send clicks, composer keystrokes, submissions, automatic retries, API requests or automatic navigation. When automatic reasoning is enabled, only the uniquely identified native reasoning control and exact option may receive clicks. Missing, ambiguous, unsupported, or unverified selection stops draft preparation and displays the requested level for manual review. No tag or KEEP leaves the current effort unchanged. The script does not switch models and targets Medium, High, Extra High or Max only. Unsupported tags fail closed.
 - Only explicit Stop or Kill clears armed intent. Terminal markers (including QA, input, completion, blocked and context handoff) pause without preparing a draft. A new manually submitted user turn resumes monitoring. Network errors, missing or uncertain Signals, missing markers and incomplete evidence suspend action until reliable evidence returns. A changed status or reasoning tag at expiry pauses rather than preparing a stale draft. Sending a fresh manual turn early abandons the old countdown. The follow-up budget pauses monitoring until the next manual turn, which starts a fresh budget. There is no automatic timeout disarm. Paused alerts are deduplicated, and unavailable locks are retried while armed.
 - A per-conversation Web Lock prevents duplicate monitoring. Existing Signals metadata is not browser-attested. Browser suspension may delay reminders.
 - The script still inspects local rendered status markers; this is not a guarantee of compliance with the [consumer terms](https://openai.com/policies/terms-of-use/) or an exemption from platform limits.
+
+## GPT-6.3 Astra · v0.3.0
+
+Select **GPT-6.3 Astra** by name in Work. The automatic effort selector checks the current model on the reasoning control, a dedicated model button or the selected entry in its popup. It will not change models. If it sees another model or cannot verify the name, it leaves selection to you and skips the draft. This check applies to explicit effort recommendations with automatic reasoning enabled. KEEP, reminders and manual mode do not require model selection.
+
+The expected horizontal slider is Light (0), Medium (1), High (2), Extra High (3), Max (4). Light is a starting position only. The script verifies each step against the selected effort and slider position. A different scale, unexpected change or missing confirmation stops the attempt. Check the live setting before sending, especially if the popup stopped partway through a change. For a new release, review ASTRA, modelIdentity, nativeEffort and the fixtures before changing the pin.
+
+**Live QA pending.** Update the script, reload the tab, select GPT-6.3 Astra at Medium and start the dry run. In a disposable conversation, send the following message. Check that the native picker reaches Max and the composer contains an unsent continue draft. Switch back to Medium manually before sending anything to avoid spending a Max turn.
+
+~~~text
+Reply with OK and then these two standalone paragraphs exactly, preserving the blank line.
+
+[[REASONING: MAX]]
+
+[[CONTINUE]]
+~~~
+
+Repeat with EXTRA_HIGH to check the other expensive target. To check automatic descent without paying for a Max turn, request MEDIUM in a fresh Medium turn and manually select Max during a long countdown before expiry. Restore Medium before sending again. If verification fails, use Tampermonkey → Copy reasoning diagnostic. Check the structural report before sharing.
+
+Run both `node marker.test.cjs` and `node armed-state.test.cjs` in this directory. Prior acceptance records below apply only to their listed versions.
 
 ## QA
 
@@ -92,4 +112,4 @@ Firefox/Tampermonkey, v0.2.15, live user QA:
 | Medium → High | PASS | User screenshots show High verified in HUD and populated continuation composer. |
 | KEEP | PASS | User confirmed the KEEP test succeeded and submitted the next turn. |
 
-The approved reasoning-selection feature is complete: Medium, High and Keep only, with automatic effort switching and unsent continuation draft preparation. No automatic submission was added. 110 synthetic regressions passed during v0.2.15 implementation. Other historical QA items outside this feature retain their existing status; no additional live terminal-status test is claimed here. No script update is required for this documentation-only closeout.
+The v0.2.15 reasoning-selection feature covered Medium, High and Keep only, with automatic effort switching and unsent continuation draft preparation. No automatic submission was added. 110 synthetic regressions passed during v0.2.15 implementation. Other historical QA items outside this feature retain their existing status; no additional live terminal-status test is claimed here. No script update is required for this documentation-only closeout.

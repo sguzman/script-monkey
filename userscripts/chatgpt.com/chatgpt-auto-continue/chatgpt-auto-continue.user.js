@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.2.15
+// @version      0.3.0
 // @description  Manual-only project status and waiting countdown using Chat Signals. Applies optional reasoning recommendations and prepares an unsent draft. Never submits prompts.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -25,17 +25,56 @@ function parseStatus(line) {
   return m ? m[1] : parseWaitSeconds(line) !== null ? 'WAITING' : null;
 }
 function parseReasoning(line) {
-  const m = /^\[\[REASONING: (MEDIUM|HIGH|KEEP)\]\]$/.exec(String(line).trim());
+  const m = /^\[\[REASONING: (MEDIUM|HIGH|EXTRA_HIGH|MAX|KEEP)\]\]$/.exec(String(line).trim());
   return m ? m[1] : null;
 }
 // Keep a bounded structural snapshot locally; never include conversation,
 // form values, arbitrary page text, URLs, or full HTML.
 let reasoningDiagnostic=null;
+// Version-specific Work profile. Review the identity, ordering and native
+// attribute aliases together before admitting a new model.
+const ASTRA = {
+  name:'GPT-6.3 Astra',
+  levels:['LIGHT','MEDIUM','HIGH','EXTRA_HIGH','MAX'],
+  targets:{MEDIUM:'Medium',HIGH:'High',EXTRA_HIGH:'Extra High',MAX:'Max'},
+  slug:/^gpt[- ]6\.3[- ]astra(?:-wm)?$/i,
+  caption:/^(?:(?:select |switch )?(?:chatgpt )?model[:, ]+)?gpt[- ]?6\.3[- ]astra(?:[ ,·:-]*(?:light|medium|high|extra high|max))?$/i,
+  modelButtons:'button[data-composer-navigation-target="model"],button[data-testid="model-switcher-dropdown-button"],button[data-testid="composer-model-selector"],button[aria-label^="Select ChatGPT model"]'
+};
+function nativeEffort(value) {
+  const key=String(value||'').trim().toUpperCase().replace(/[\s-]+/g,'_');
+  if(key==='LOW')return 'LIGHT';
+  if(key==='XHIGH'||key==='EXTRAHIGH')return 'EXTRA_HIGH';
+  return ASTRA.levels.includes(key)?key:null;
+}
+// Read only the current control and dedicated model selectors. Never infer a
+// model from the URL, transcript, a five-stop range or an unselected option.
+function modelIdentity(doc,control,menu) {
+  const visible=e=>e.getClientRects().length>0;
+  const buttons=Array.from(doc.querySelectorAll(ASTRA.modelButtons)).filter(visible);
+  if(menu)buttons.push(...Array.from(menu.querySelectorAll('button[aria-haspopup],button[data-testid*="model"],button[data-composer-navigation-target="model"],[role="heading"],[aria-checked="true"],[aria-selected="true"]')).filter(visible));
+  let matched=false;
+  for(const e of new Set([control,...buttons])){
+    const ids=['data-selected-model','data-selected-model-slug','data-model-slug'].map(k=>e.getAttribute(k)).filter(Boolean);
+    for(const id of ids){
+      if(!ASTRA.slug.test(id))return 'different';
+      matched=true;
+    }
+    for(const raw of [e.textContent,e.getAttribute('aria-label'),e.getAttribute('title')]){
+      const value=String(raw||'').replace(/[\u2010-\u2015\u2212]/g,'-').replace(/\s+/g,' ').trim();
+      if(!/\bgpt[ -]?\d/i.test(value))continue;
+      if(!ASTRA.caption.test(value))return 'different';
+      matched=true;
+    }
+  }
+  return matched?'pinned':'unknown';
+}
+
 function captureReasoningDiagnostic(doc, control, target, stage) {
   try {
     const visible=e=>e.getClientRects().length>0;
     const attrs=['role','type','data-testid','data-state','data-orientation','data-selected-reasoning-effort','aria-expanded','aria-haspopup','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext','aria-orientation','aria-checked','aria-selected','min','max','step','tabindex'];
-    const safeText=v=>/^(?:medium|high|low|instant|extra high|standard|extended|thinking|reasoning|select chatgpt model|[0-9]+(?:\.[0-9]+)?)$/i.test(v||'')?v:null;
+    const safeText=v=>ASTRA.caption.test(v)||/^(?:light|medium|high|low|instant|extra high|xhigh|max|standard|extended|thinking|reasoning|select chatgpt model|[0-9]+(?:\.[0-9]+)?)$/i.test(v||'')?v:null;
     const describe=e=>{
       const out={tag:e.tagName.toLowerCase()};
       for(const k of attrs){const v=e.getAttribute(k);if(v!==null&&/^[a-z0-9_. -]{1,100}$/i.test(v))out[k]=v;}
@@ -45,15 +84,19 @@ function captureReasoningDiagnostic(doc, control, target, stage) {
     };
     const all=Array.from(doc.querySelectorAll('[role="slider"],input[type="range"],[role="menu"],[role="listbox"],[role="dialog"],[data-radix-popper-content-wrapper],[data-radix-slider-root]')).filter(visible).slice(0,20);
     const roots=all.map(e=>({root:describe(e),children:Array.from(e.querySelectorAll('button,input,[role],[data-state],[data-orientation],span,label')).filter(visible).slice(0,60).map(describe)}));
-    if(roots.length||!reasoningDiagnostic)reasoningDiagnostic={version:'0.2.15',target,stage,trigger:describe(control),roots};
+    if(roots.length||!reasoningDiagnostic||stage==='wrong-model'){
+      const buttons=Array.from(doc.querySelectorAll(ASTRA.modelButtons)).filter(visible).slice(0,5).map(describe);
+      const model=control?modelIdentity(doc,control,all.find(e=>e.getAttribute('role')==='menu')):'unknown';
+      reasoningDiagnostic={version:'0.3.0',target,stage,model,buttons,trigger:control?describe(control):null,roots};
+    }
   }catch{/* diagnostic must never interfere with normal behavior */}
 }
 // Use only a uniquely identifiable native reasoning control; never guess
 // from arbitrary page buttons or change the model through a different picker.
 function reasoningStep(doc, effort, state, now) {
   if (!effort || effort === 'KEEP') return {done:true,ok:true,message:'Reasoning unchanged.'};
-  const labels={MEDIUM:'Medium',HIGH:'High'};
-  const target=labels[effort];
+  const labels=ASTRA.targets;
+  const target=Object.hasOwn(labels,effort)?labels[effort]:null;
   if(!target)return {done:true,ok:false,message:'Unknown reasoning recommendation.'};
   const norm=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase();
   const visible=e=>e.getClientRects().length&&!e.disabled&&e.getAttribute('aria-disabled')!=='true';
@@ -63,16 +106,27 @@ function reasoningStep(doc, effort, state, now) {
   const selector='button[data-composer-navigation-target="reasoning"][data-selected-reasoning-effort],button[data-testid="composer-thinking-effort-button"],button[data-testid="thinking-effort-button"],button[data-testid="reasoning-effort-button"],button[aria-label="Thinking effort"],button[aria-label="Reasoning effort"],button[aria-label^="Thinking effort:"],button[aria-label^="Reasoning effort:"]';
   try {
     const controls=Array.from(doc.querySelectorAll(selector)).filter(visible);
-    if(controls.length!==1)return fail('Reasoning control missing or ambiguous.');
+    if(controls.length!==1){
+      reasoningDiagnostic=null;
+      captureReasoningDiagnostic(doc,null,target,'missing-or-ambiguous-control');
+      return fail('Reasoning control missing or ambiguous.');
+    }
     const control=controls[0];
     const selected=control.getAttribute('data-selected-reasoning-effort');
-    const verified=selected!==null?norm(selected)===norm(target):matches(control,target);
-    if(verified&&control.getAttribute('aria-expanded')!=='true'){
+    const current=selected!==null?nativeEffort(selected):ASTRA.levels.find(k=>matches(control,labels[k]||'Light'));
+    const open=control.getAttribute('aria-expanded')==='true';
+    const identity=modelIdentity(doc,control,null);
+    if(identity==='different'){
+      captureReasoningDiagnostic(doc,control,target,'wrong-model');
+      return fail('Select '+ASTRA.name+' by name before changing effort.');
+    }
+    const pinned=identity==='pinned'||(!open&&state.menuPin===control);
+    if(current===effort&&!open&&pinned&&(!state.expected||state.expected===effort)){
       // Radix can restore focus to its trigger after a successful transition.
       // Grant a one-shot exception only for that exact verified control,
       // never for unrelated focused controls or an already-selected effort.
       const focusReturn=state.stage&&doc.activeElement===control?control:null;
-      return {done:true,ok:true,message:'Reasoning: '+target+' verified.',focusReturn};
+      return {done:true,ok:true,message:'Reasoning: '+target+' verified.'+(['EXTRA_HIGH','MAX'].includes(effort)?' Reassess after one turn. Return to Medium or High promptly.':''),focusReturn};
     }
     if(!state.stage){
       const active=doc.activeElement;
@@ -90,16 +144,7 @@ function reasoningStep(doc, effort, state, now) {
     }
     captureReasoningDiagnostic(doc,control,target,state.stage);
     if(now>=state.deadline)return fail('Reasoning selection could not be verified. Copy reasoning diagnostic using the Tampermonkey menu.');
-    // A slider may update the trigger while leaving its popup open.
-    // Close only the popup that this attempt opened; never send a prompt.
-    if(state.stage==='slider-verifying'&&verified&&control.getAttribute('aria-expanded')==='true'){
-      state.stage='slider-closing';state.deadline=now+3000;
-      const focused=doc.activeElement;
-      if(!state.menu?.isConnected||!state.menu.contains(focused))return fail('Reasoning changed, but popup focus was lost.');
-      focused.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));
-      return {done:false,message:'Closing verified reasoning selector…'};
-    }
-    if(state.stage==='opening'){
+    if(state.stage==='opening'||state.stage==='stepping'){
       const id=control.getAttribute('aria-controls');
       const linked=id?doc.getElementById(id):null;
       const menus=linked&&visible(linked)?[linked]:Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"]')).filter(visible).filter(menu=>{
@@ -109,22 +154,37 @@ function reasoningStep(doc, effort, state, now) {
       if(menus.length===0)return {done:false,message:'Waiting for reasoning menu…'};
       if(control.getAttribute('aria-expanded')!=='true'&&selected!==null)return {done:false,message:'Waiting for reasoning trigger to open…'};
       if(menus.length!==1)return fail('Reasoning menu ambiguous.');
-      // Live Firefox diagnostic: the reasoning menu contains a horizontal
-      // ARIA slider spanning 0..2; Medium is observed at index 1.
-      // High at index 2 is inferred from the ordered effort scale and must
-      // be confirmed by the explicit selected-effort attribute.
+      if(modelIdentity(doc,control,menus[0])!=='pinned')return fail('Cannot confirm '+ASTRA.name+'. Choose it by name and copy the reasoning diagnostic if needed.');
+      // When the label lives only inside the popup, carry that proof through
+      // closure for this trigger only. A conflicting visible model still wins.
+      state.menuPin=identity==='unknown'?control:null;
       const sliders=Array.from(menus[0].querySelectorAll('[role="slider"]')).filter(e=>visible(e)&&e.getAttribute('role')==='slider');
-      if(sliders.length){
-        if(sliders.length!==1||!['medium','high'].includes(norm(selected)))return fail('Reasoning slider ambiguous or current effort unsupported.');
-        const slider=sliders[0],from=norm(selected)==='medium'?1:2,to=effort==='MEDIUM'?1:2;
-        if(slider.getAttribute('aria-valuemin')!=='0'||slider.getAttribute('aria-valuemax')!=='2'||
-           slider.getAttribute('aria-orientation')!=='horizontal'||slider.getAttribute('aria-valuenow')!==String(from)||
-           Math.abs(to-from)!==1)return fail('Reasoning slider does not match the observed effort scale.');
+      if(sliders.length||state.stage==='stepping'){
+        if(sliders.length!==1||!current||selected===null)return fail('Reasoning slider ambiguous or current effort unsupported.');
+        const slider=sliders[0],from=ASTRA.levels.indexOf(current),to=ASTRA.levels.indexOf(effort);
+        if(slider.getAttribute('aria-valuemin')!=='0'||slider.getAttribute('aria-valuemax')!==String(ASTRA.levels.length-1)||
+           slider.getAttribute('aria-orientation')!=='horizontal')return fail('Unexpected GPT-6.3 Astra slider scale.');
+        const position=slider.getAttribute('aria-valuenow');
+        const label=nativeEffort(slider.getAttribute('aria-valuetext'));
+        // The slider and trigger can settle on different renders. Never repeat
+        // an arrow while waiting, or continue after focus or ownership changes.
+        if(state.stage==='stepping'){
+          if(state.menu!==menus[0]||doc.activeElement!==slider)return fail('Reasoning slider focus or menu changed.');
+          if(current!==state.expected&&current!==state.previous)return fail('Unexpected reasoning change.');
+          if(current!==state.expected||position!==String(from)||label&&label!==current)
+            return {done:false,message:'Waiting for the previous reasoning step…'};
+        }else if(position!==String(from)||label&&label!==current)return fail('Reasoning slider and selected effort disagree.');
         if(typeof doc.defaultView?.KeyboardEvent!=='function')return fail('Reasoning slider keyboard interaction unavailable.');
-        state.menu=menus[0];state.stage='slider-verifying';state.deadline=now+3000;
+        if(current===effort){
+          state.stage='slider-closing';state.deadline=now+3000;
+          slider.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));
+          return {done:false,message:'Closing verified reasoning selector…'};
+        }
+        const direction=Math.sign(to-from),key=direction>0?'ArrowRight':'ArrowLeft';
+        state.menu=menus[0];state.stage='stepping';state.deadline=now+3000;
+        state.previous=current;state.expected=ASTRA.levels[from+direction];
         slider.focus({preventScroll:true});
         if(doc.activeElement!==slider)return fail('Could not focus reasoning slider.');
-        const key=to>from?'ArrowRight':'ArrowLeft';
         slider.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));
         return {done:false,message:'Verifying '+target+' via slider…'};
       }
@@ -226,7 +286,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v1';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.2.15</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label>Apply reasoning recommendation <input id="autoReasoning" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.3.0</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label>Apply reasoning recommendation (GPT-6.3 Astra) <input id="autoReasoning" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -368,7 +428,7 @@ function signalState(phase, confidence, reason, title) {
     let tail=[];
     const t=turns();
     const result=marker(t.assistant,details=>{tail=details;});
-    return JSON.stringify({version:'0.2.15',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
+    return JSON.stringify({version:'0.3.0',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
   };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);
@@ -800,7 +860,7 @@ function signalState(phase, confidence, reason, title) {
     restoreHud?.();
   });
   GM_registerMenuCommand('Copy reasoning diagnostic',()=>{
-    if(!reasoningDiagnostic){window.alert('No reasoning diagnostic captured yet. Run one Medium/High transition test first.');return;}
+    if(!reasoningDiagnostic){window.alert('No reasoning diagnostic captured yet. Run a GPT-6.3 Astra transition test first.');return;}
     window.prompt('Copy this diagnostic and send it in the chat:',JSON.stringify(reasoningDiagnostic,null,2));
   });
   GM_registerMenuCommand('Inspect latest response marker',()=>{
