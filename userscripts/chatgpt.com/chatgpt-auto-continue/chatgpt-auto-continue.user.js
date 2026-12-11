@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.3.0
+// @version      0.3.1
 // @description  Manual-only project status and waiting countdown using Chat Signals. Applies optional reasoning recommendations and prepares an unsent draft. Never submits prompts.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -38,7 +38,7 @@ const ASTRA = {
   levels:['LIGHT','MEDIUM','HIGH','EXTRA_HIGH','MAX'],
   targets:{MEDIUM:'Medium',HIGH:'High',EXTRA_HIGH:'Extra High',MAX:'Max'},
   slug:/^gpt[- ]6\.3[- ]astra(?:-wm)?$/i,
-  caption:/^(?:(?:select |switch )?(?:chatgpt )?model[:, ]+)?gpt[- ]?6\.3[- ]astra(?:[ ,·:-]*(?:light|medium|high|extra high|max))?$/i,
+  caption:/^gpt-?6\.3-?astra(?:[,·:()/-]|light|medium|high|extrahigh|max|selected|current|reasoning|effort)*$/,
   modelButtons:'button[data-composer-navigation-target="model"],button[data-testid="model-switcher-dropdown-button"],button[data-testid="composer-model-selector"],button[aria-label^="Select ChatGPT model"]'
 };
 function nativeEffort(value) {
@@ -46,6 +46,24 @@ function nativeEffort(value) {
   if(key==='LOW')return 'LIGHT';
   if(key==='XHIGH'||key==='EXTRAHIGH')return 'EXTRA_HIGH';
   return ASTRA.levels.includes(key)?key:null;
+}
+// CSS spacing is absent from textContent, and hidden copies can include
+// another effort caption. Parse only model-control labels, never page text.
+function captionIdentity(raw) {
+  const text=String(raw??'').normalize('NFKC').toLowerCase()
+    .replace(/[\u2010-\u2015\u2212]/g,'-')
+    .replace(/[\s\u200b-\u200f\u2060\ufeff]+/g,'');
+  if(!/gpt-?\d/.test(text))return 'unknown';
+  // Every version mentioned in a combined or duplicated label must match.
+  const parts=text.split(/(?=gpt-?\d)/);
+  if(!/^gpt-?\d/.test(parts[0])){
+    const prefix=parts.shift();
+    if(!/^(?:(?:select|switch|current|selected|chatgpt|model|[:,·-])+)$/.test(prefix))return 'different';
+  }
+  for(const part of parts){
+    if(!ASTRA.caption.test(part))return 'different';
+  }
+  return 'pinned';
 }
 // Read only the current control and dedicated model selectors. Never infer a
 // model from the URL, transcript, a five-stop range or an unselected option.
@@ -60,11 +78,10 @@ function modelIdentity(doc,control,menu) {
       if(!ASTRA.slug.test(id))return 'different';
       matched=true;
     }
-    for(const raw of [e.textContent,e.getAttribute('aria-label'),e.getAttribute('title')]){
-      const value=String(raw||'').replace(/[\u2010-\u2015\u2212]/g,'-').replace(/\s+/g,' ').trim();
-      if(!/\bgpt[ -]?\d/i.test(value))continue;
-      if(!ASTRA.caption.test(value))return 'different';
-      matched=true;
+    for(const raw of [e.innerText||e.textContent,e.getAttribute('aria-label'),e.getAttribute('title')]){
+      const identity=captionIdentity(raw);
+      if(identity==='different')return 'different';
+      if(identity==='pinned')matched=true;
     }
   }
   return matched?'pinned':'unknown';
@@ -74,11 +91,23 @@ function captureReasoningDiagnostic(doc, control, target, stage) {
   try {
     const visible=e=>e.getClientRects().length>0;
     const attrs=['role','type','data-testid','data-state','data-orientation','data-selected-reasoning-effort','aria-expanded','aria-haspopup','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext','aria-orientation','aria-checked','aria-selected','min','max','step','tabindex'];
-    const safeText=v=>ASTRA.caption.test(v)||/^(?:light|medium|high|low|instant|extra high|xhigh|max|standard|extended|thinking|reasoning|select chatgpt model|[0-9]+(?:\.[0-9]+)?)$/i.test(v||'')?v:null;
+    const safeText=v=>/^(?:light|medium|high|low|instant|extra high|xhigh|max|standard|extended|thinking|reasoning|select chatgpt model|[0-9]+(?:\.[0-9]+)?)$/i.test(v||'')?v:null;
     const describe=e=>{
       const out={tag:e.tagName.toLowerCase()};
       for(const k of attrs){const v=e.getAttribute(k);if(v!==null&&/^[a-z0-9_. -]{1,100}$/i.test(v))out[k]=v;}
       for(const k of ['aria-label','title']){const v=safeText(e.getAttribute(k));if(v)out[k]=v;}
+      if(e===control||e.tagName==='BUTTON'){
+        // Report which field failed without copying arbitrary text or IDs.
+        out.modelFields={};
+        for(const key of ['data-selected-model','data-selected-model-slug','data-model-slug']){
+          const slug=e.getAttribute(key);
+          if(slug)out.modelFields[key]=ASTRA.slug.test(slug)?'pinned':'different';
+        }
+        for(const [key,value] of Object.entries({rendered:e.innerText,raw:e.textContent,aria:e.getAttribute('aria-label'),title:e.getAttribute('title')})){
+          const verdict=captionIdentity(value);
+          if(verdict!=='unknown')out.modelFields[key]=verdict;
+        }
+      }
       const text=safeText(String(e.textContent||'').trim());if(text)out.label=text;
       return out;
     };
@@ -87,7 +116,7 @@ function captureReasoningDiagnostic(doc, control, target, stage) {
     if(roots.length||!reasoningDiagnostic||stage==='wrong-model'){
       const buttons=Array.from(doc.querySelectorAll(ASTRA.modelButtons)).filter(visible).slice(0,5).map(describe);
       const model=control?modelIdentity(doc,control,all.find(e=>e.getAttribute('role')==='menu')):'unknown';
-      reasoningDiagnostic={version:'0.3.0',target,stage,model,buttons,trigger:control?describe(control):null,roots};
+      reasoningDiagnostic={version:'0.3.1',target,stage,model,buttons,trigger:control?describe(control):null,roots};
     }
   }catch{/* diagnostic must never interfere with normal behavior */}
 }
@@ -118,7 +147,7 @@ function reasoningStep(doc, effort, state, now) {
     const identity=modelIdentity(doc,control,null);
     if(identity==='different'){
       captureReasoningDiagnostic(doc,control,target,'wrong-model');
-      return fail('Select '+ASTRA.name+' by name before changing effort.');
+      return fail('Model check failed. Copy reasoning diagnostic from Tampermonkey.');
     }
     const pinned=identity==='pinned'||(!open&&state.menuPin===control);
     if(current===effort&&!open&&pinned&&(!state.expected||state.expected===effort)){
@@ -286,7 +315,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v1';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.3.0</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label>Apply reasoning recommendation (GPT-6.3 Astra) <input id="autoReasoning" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Dry Run v0.3.1</strong><button id="start">Start dry run</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label>Apply reasoning recommendation (GPT-6.3 Astra) <input id="autoReasoning" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -428,7 +457,7 @@ function signalState(phase, confidence, reason, title) {
     let tail=[];
     const t=turns();
     const result=marker(t.assistant,details=>{tail=details;});
-    return JSON.stringify({version:'0.3.0',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
+    return JSON.stringify({version:'0.3.1',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
   };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);

@@ -96,6 +96,50 @@ for(const [i,current] of steps.entries())for(const [j,effort] of targets.entries
  transitions++;
 }
 console.log(transitions+' GPT-6.3 slider combinations passed');
+// The live failure displayed GPT-6.3 Astra High while the HUD rejected the
+// identity. Exercise the combined trigger, not just a separate model button.
+const captionCases=[
+ {text:'GPT-6.3 Astra High'},
+ {text:'GPT-6.3AstraHigh'},
+ {text:'GPT-6.3 AstraHighHigh'},
+ {text:'GPT- 6.3 Astra High'},
+ {text:'GPT‑6.3\u00a0Astra\u200bHigh'},
+ {text:'GPT-6.3 AstraHighGPT-6.3 AstraHigh'},
+ {text:'GPT-6.3 AstraHigh',aria:'Select ChatGPT model, current model: GPT-6.3 Astra'},
+ {text:'GPT-6.3 AstraHighSelect ChatGPT model',rendered:'GPT-6.3 Astra High'},
+ {text:'GPT-6.3 Astra High',aria:'GPT-6.2 Astra High',reject:true},
+ {text:'GPT-6.3 Astra High',model:'gpt-6.3-sol',reject:true},
+ {text:'Switch to GPT-6.3 Astra',reject:true},
+ {text:'GPT-6.3 Astra Pro High',reject:true},
+ {text:'GPT-6.30 Astra High',reject:true},
+ {text:'GPT-6.3 Astra HighGPT-6.4 Astra High',reject:true},
+ {text:'GPT-6.3 Astra High',button:'GPT-6.4 Astra',reject:true}
+];
+for(const {text,aria='Select ChatGPT model',rendered,model=null,button='',reject} of captionCases){
+ const f=sliderFixture('High',{model,button}),st={};
+ const trigger=f.doc.querySelectorAll('button')[0],get=trigger.getAttribute;
+ trigger.textContent=text;trigger.innerText=rendered;
+ trigger.getAttribute=k=>k==='aria-label'?aria:get(k);
+ let r;
+ for(let now=0;now<4000;now+=350){r=select(f.doc,'MAX',st,now);if(r.done)break;}
+ assert.equal(r.ok,!reject,text+' / '+r.message);
+ assert.deepEqual(f.keys,reject?[]:['ArrowRight','ArrowRight','Escape']);
+}
+console.log(captionCases.length+' combined model and effort captions passed');
+
+{
+ const diagnostic=new Function(source.slice(source.indexOf('let reasoningDiagnostic=null;'),source.indexOf('function formatCountdown('))+';return {step:reasoningStep,get:()=>reasoningDiagnostic};')();
+ const f=sliderFixture('High',{model:null});
+ const control=f.doc.querySelectorAll('button')[0],get=control.getAttribute;
+ control.textContent='GPT-6.3 Astra High';
+ control.getAttribute=k=>k==='aria-label'?'GPT-6.4 Astra confidential note':get(k);
+ assert.equal(diagnostic.step(f.doc,'MAX',{},0).ok,false);
+ const info=diagnostic.get();
+ assert.equal(info.stage,'wrong-model');
+ assert.deepEqual(info.trigger.modelFields,{raw:'pinned',aria:'different'});
+ assert.equal(JSON.stringify(info).includes('confidential note'),false);
+ console.log('Field-level model diagnostic and text redaction passed');
+}
 let guards=0;
 for(const config of [{range:'2'},{range:'3'},{range:'5'},{wrong:true},{duplicate:true},{focus:false},
  {model:'gpt-6.2-astra'},{model:'gpt-6.3-sol'},{model:'gpt-6.30-astra'},{model:null},{model:null,button:'GPT-6.4 Astra'},{button:'GPT-6.2 Astra'},{model:null,popup:'GPT-6.3 Astra Pro'}]){
