@@ -1,6 +1,6 @@
 # ChatGPT Auto-Continue — manual dry run
 
-Version 0.3.1 provides a movable, collapsible, dismissible reminder HUD, optional next-turn reasoning selection, and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
+Version 0.3.2 provides a movable, collapsible, dismissible reminder HUD, optional next-turn reasoning selection, and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
 
 [Install or update the userscript](https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js)
 
@@ -49,13 +49,15 @@ Use WAITING only for a real external dependency when polling is appropriate and 
 - A per-conversation Web Lock prevents duplicate monitoring. Existing Signals metadata is not browser-attested. Browser suspension may delay reminders.
 - The script still inspects local rendered status markers; this is not a guarantee of compliance with the [consumer terms](https://openai.com/policies/terms-of-use/) or an exemption from platform limits.
 
-## GPT-6.3 Astra · v0.3.1
+## GPT-6.3 Astra · v0.3.2
 
 Select **GPT-6.3 Astra** by name in Work. The automatic effort selector checks the current model on the reasoning control, a dedicated model button or the selected entry in its popup. It will not change models. If it sees another model or cannot verify the name, it leaves selection to you and skips the draft. This check applies to explicit effort recommendations with automatic reasoning enabled. KEEP, reminders and manual mode do not require model selection.
 
 The expected horizontal slider is Light (0), Medium (1), High (2), Extra High (3), Max (4). Light is a starting position only. The script verifies each step against the selected effort and slider position. A different scale, unexpected change or missing confirmation stops the attempt. Check the live setting before sending, especially if the popup stopped partway through a change. For a new release, review ASTRA, modelIdentity, nativeEffort and the fixtures before changing the pin.
 
-**Live QA pending for v0.3.1.** In the v0.3.0 Firefox test the composer showed GPT-6.3 Astra High, but the model check rejected the Max recommendation before opening the slider. The exact failing field was unavailable. The updated check prefers rendered text, handles combined model and effort labels, and reports field-level matches and mismatches in the diagnostic. The synthetic tests reproduce the old failure with joined labels. Live slider behavior still needs confirmation.
+**Live QA pending for v0.3.2.** Firefox showed GPT-6.3 Astra High when v0.3.0 rejected the Max recommendation. The v0.3.1 diagnostic found one closed trigger, selected effort high, no model slug and two failing caption checks (rendered and raw). The picker never opened. The report omitted the actual characters, so the cause of the mismatch is still unconfirmed.
+
+v0.3.2 checks the visible model label inside the trigger separately from surrounding UI copy and supports speed labels. It rejects competing versions and products. A failed check now includes a redacted caption shape in the diagnostic. Test High → Max, verify the unsent draft and return to Medium before sending. If it fails, capture the diagnostic before reloading.
 
 **Retest.** Update the script, reload the tab, select GPT-6.3 Astra at Medium and start the dry run. In a disposable conversation, send the following message. Check that the native picker reaches Max and the composer contains an unsent continue draft. Switch back to Medium manually before sending anything to avoid spending a Max turn.
 

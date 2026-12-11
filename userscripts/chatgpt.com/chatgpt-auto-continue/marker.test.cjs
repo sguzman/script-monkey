@@ -100,6 +100,9 @@ console.log(transitions+' GPT-6.3 slider combinations passed');
 // identity. Exercise the combined trigger, not just a separate model button.
 const captionCases=[
  {text:'GPT-6.3 Astra High'},
+ {text:'GPT-6.3 Astra • High'},
+ {text:'GPT-6.3 AstraHighStandard speed'},
+ {text:'GPT-6.3 Astra (Fast) | High'},
  {text:'GPT-6.3AstraHigh'},
  {text:'GPT-6.3 AstraHighHigh'},
  {text:'GPT- 6.3 Astra High'},
@@ -137,9 +140,36 @@ console.log(captionCases.length+' combined model and effort captions passed');
  const info=diagnostic.get();
  assert.equal(info.stage,'wrong-model');
  assert.deepEqual(info.trigger.modelFields,{raw:'pinned',aria:'different'});
+ assert.equal(info.trigger.captionShapes.aria,'gpt-6.4 astra ? ?');
  assert.equal(JSON.stringify(info).includes('confidential note'),false);
  console.log('Field-level model diagnostic and text redaction passed');
 }
+// Reproduce the reported state: High on a single closed reasoning trigger,
+// no dedicated model slug, no open menu, and a combined rendered caption.
+const buttonCases=[
+ ['GPT-6.3 Astra High • Standard','GPT-6.3 Astra',true],
+ ['GPT-6.3 AstraHigh (standard speed)','GPT-6.3 Astra',true],
+ ['GPT-6.3 AstraHighMore options','GPT-6.3 Astra',true],
+ ['GPT-6.3 AstraHigh, GPT-6.2 Astra','GPT-6.3 Astra',false],
+ ['GPT-6.3 Astra Pro High','GPT-6.3 Astra',false],
+ ['GPT-6.30 Astra High','GPT-6.3 Astra',false],
+ ['GPT-6.3 Sol High','GPT-6.3 Astra',false],
+ ['Switch to GPT-6.3 Astra','GPT-6.3 Astra',false],
+ ['GPT-6.3 AstraHighMore options','GPT-6.4 Astra',false]
+];
+for(const [text,child,allowed] of buttonCases){
+ const f=sliderFixture('High',{model:null}),trigger=f.doc.querySelectorAll('button')[0],state={};
+ const get=trigger.getAttribute;
+ trigger.getAttribute=k=>k==='aria-label'?'Select ChatGPT model':get(k);
+ trigger.innerText=trigger.textContent=text;
+ trigger.querySelectorAll=()=>[{innerText:child,textContent:child,getClientRects:()=>[{}]}];
+ let r;
+ for(let t=0;t<4000;t+=350){r=select(f.doc,'MAX',state,t);if(r.done)break;}
+ assert.equal(r.ok,allowed,text+' / '+child);
+ assert.deepEqual(f.keys,allowed?['ArrowRight','ArrowRight','Escape']:[]);
+}
+console.log(buttonCases.length+' nested composer caption checks passed');
+
 let guards=0;
 for(const config of [{range:'2'},{range:'3'},{range:'5'},{wrong:true},{duplicate:true},{focus:false},
  {model:'gpt-6.2-astra'},{model:'gpt-6.3-sol'},{model:'gpt-6.30-astra'},{model:null},{model:null,button:'GPT-6.4 Astra'},{button:'GPT-6.2 Astra'},{model:null,popup:'GPT-6.3 Astra Pro'}]){
