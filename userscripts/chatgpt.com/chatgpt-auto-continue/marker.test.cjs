@@ -285,7 +285,17 @@ for(const [start,target] of [['low','MAX'],['medium','EXTRA_HIGH'],['xhigh','MED
 }
 console.log(handoffs+' multi-step draft handoffs passed');
 
-const instructions=fs.readFileSync(require('node:path').join(__dirname,'adaptive-reasoning.txt'),'utf8');
+const instructions=fs.readFileSync(require('node:path').join(__dirname,'custom-instructions.md'),'utf8');
 const tags=Array.from(instructions.matchAll(/\[\[REASONING: ([A-Z_]+)\]\]/g),m=>m[1]);
 assert.deepEqual(tags,[...targets,'KEEP']);
-console.log('Custom instruction markers match the supported targets and KEEP');
+const {parseStatus,parseReasoning}=new Function(parser+';return {parseStatus,parseReasoning};')();
+const examples=new Set(instructions.match(/\[\[[^\]\n]+\]\]/g));
+const statuses=new Set();
+for(const example of examples){
+ const status=parseStatus(example);
+ if(status)statuses.add(status);
+ else assert.ok(example==='[[MILESTONE]]'||parseReasoning(example),'Unsupported instruction marker '+example);
+}
+assert.deepEqual(statuses,new Set(['CONTINUE','ALL_DONE','QA_REQUIRED','INPUT_REQUIRED','BLOCKED','CONTEXT_LIMIT','WAITING']));
+assert.ok(examples.has('[[MILESTONE]]'));
+console.log(examples.size+' distinct custom instruction markers validated');

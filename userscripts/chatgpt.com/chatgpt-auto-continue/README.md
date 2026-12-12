@@ -1,44 +1,54 @@
-# ChatGPT Auto-Continue — manual dry run
+# ChatGPT Auto-Continue
 
-Version 0.3.3 provides a movable, collapsible, dismissible reminder HUD, optional next-turn reasoning selection, and optional unsent draft preparation. No build or npm required. Chat Signals is still required.
+Auto-Continue v0.3.3 watches an ongoing ChatGPT project, displays the next step in a floating panel and can prepare an unsent `continue` draft. You review and send each message. The script can also apply the recommended reasoning level in GPT-6.3 Astra.
 
-[Install or update the userscript](https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js)
+[Install v0.3.3](https://raw.githubusercontent.com/sguzman/script-monkey/b70cad19760a6de3083f8196ee29f08c1d65963a/userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js) · [Copy the custom instructions](custom-instructions.md) · [Chat Signals](https://github.com/sguzman/chat-signals)
 
-## Start
+## Setup
 
-1. Update the userscript and reload existing ChatGPT tabs so old code is no longer running.
-2. Enable Chat Signals and open an existing conversation.
-3. Click **Start dry run** during generation, or arm it and manually send the first message.
-4. Review the status and countdown. At **Ready**, the script attempts to prepare the literal `continue` draft in an empty composer. Review it and manually send only if desired. The HUD watches the next fresh response and repeats.
-5. Click **Stop** to explicitly disarm. Otherwise the armed intent remains active for this conversation in the current tab, including across reloads where session storage is available. Reloads never replay an old marker: manually send the next message to establish fresh evidence. Navigating away suspends monitoring and releases the lock; returning reacquires it. To arm a different conversation in the same tab, Stop the old one first.
-6. Drag the **Dry Run** title to move the HUD. Click **−** to collapse it and **+** to restore it; monitoring continues while minimized. Position and minimized state are retained for the browser tab across reloads where session storage is available.
-7. Click **×** to kill the script for the current page: stop monitoring, release the conversation lock, cancel the timer, disconnect observers, deactivate the keyboard guard, remove the HUD, and close its audio context. Use **Tampermonkey → Restore Auto-Continue HUD** to reopen and expand the panel without reloading. It reopens idle after an explicit Kill; click Start dry run to begin monitoring. Ordinary reloads preserve armed intent. An already prepared draft is not deleted.
+1. Enable [Chat Signals](https://github.com/sguzman/chat-signals) and install the userscript with Tampermonkey. Reload any open ChatGPT tabs. No build is needed.
+2. Open [custom-instructions.md](custom-instructions.md) and use **Copy raw file** to copy the five sections. Paste them into your ChatGPT custom instructions and save. Replace any older version of these sections, keeping unrelated preferences. If you already use the same five sections, skip this step.
+3. For automatic reasoning changes, choose **GPT-6.3 Astra** by name in Work. For reminders and drafts alone, turn off **Apply reasoning recommendation** in the gear menu.
+4. Open an approved project and click **Start dry run**. Send a new message or start monitoring while a reply is being generated. After a reload, send a fresh message to resume monitoring.
+5. At **Ready**, check the selected effort and review the draft. Send it when you want to proceed. The panel then watches the next reply.
+
+## Panel controls
+
+- Click **Stop** to explicitly disarm. Otherwise the armed intent remains active for this conversation in the current tab, including across reloads where session storage is available. Reloads never replay an old marker: manually send the next message to establish fresh evidence. Navigating away suspends monitoring and releases the lock; returning reacquires it. To arm a different conversation in the same tab, Stop the old one first.
+- Drag the **Dry Run** title to move the HUD. Click **−** to collapse it and **+** to restore it; monitoring continues while minimized. Position and minimized state are retained for the browser tab across reloads where session storage is available.
+- Click **×** to kill the script for the current page: stop monitoring, release the conversation lock, cancel the timer, disconnect observers, deactivate the keyboard guard, remove the HUD, and close its audio context. Use **Tampermonkey → Restore Auto-Continue HUD** to reopen and expand the panel without reloading. It reopens idle after an explicit Kill; click Start dry run to begin monitoring. Ordinary reloads preserve armed intent. An already prepared draft is not deleted.
 
 The gear sets the maximum observed manual follow-ups (default 30), short delay (default 3 seconds), default waiting interval (default 3 minutes), the **Prepare unsent continue draft** and **Apply reasoning recommendation** checkboxes (both enabled by default), and desktop/sound preferences for each event, including **Manual action ready**. Settings apply to the next run. The default continuation prompt is `continue` again; the previous stock long prompt migrates automatically, while other custom prompts are retained. **Reset prompt** restores `continue`. The old automatic-send setting is now a manual-follow-up budget. There is no automatic mode.
 
-## Project protocol (global custom instructions)
+## How the protocol works
 
-Apply only to approved ongoing projects. A message of "continue" authorizes the next unfinished part of the approved plan, not expansion of scope. Execute meaningful work, do not repeat completed steps, and never invent work, artifacts, commits, test results or verification. Maintain accurate accounting, persist artifacts promptly in the designated durable source of truth, verify persistence, and make the project resumable. Batch human QA. Stop when the approved acceptance criteria are met. If already done, report completion without inventing further work.
+The [custom instructions](custom-instructions.md) tell ChatGPT how to handle ongoing projects and format the end of each reply. The script reads that footer. Ordinary conversations do not need markers.
 
-End each project-related response with exactly one plain, standalone final paragraph:
-
-| Marker | Meaning |
+| Section | Purpose |
 | --- | --- |
-| `[[CONTINUE]]` | Actionable unfinished work remains |
-| `[[ALL_DONE]]` | Approved scope complete; available verification performed |
-| `[[QA_REQUIRED]]` | Human inspection/test needed |
-| `[[INPUT_REQUIRED]]` | Human input/decision needed |
-| `[[BLOCKED]]` | Cannot proceed |
-| `[[WAITING: 30s]]`, `[[WAITING: 5m]]`, `[[WAITING: 2h]]` | External dependency pending; retry with `continue` after the agent-selected polling interval |
-| `[[WAITING]]` | External dependency pending; use the configured default waiting interval when no meaningful interval can be estimated |
-| `[[CONTEXT_LIMIT]]` | Preserve work and hand off to a new chat |
+| [Long-lived project execution](custom-instructions.md#long-lived-project-execution) | Keeps each continuation within the approved scope and preserves progress for handoff. |
+| [Automation protocol](custom-instructions.md#automation-protocol) | Distinguishes more work, a wait, a request for help and completion. |
+| [Adaptive waiting](custom-instructions.md#adaptive-waiting) | Sets the next suggested check between one second and 24 hours. |
+| [Marker formatting](custom-instructions.md#marker-formatting) | Places the reasoning recommendation first, an optional milestone second and the status last. |
+| [Adaptive reasoning strength](custom-instructions.md#adaptive-reasoning-strength) | Recommends an effort for the next turn and limits prolonged use of expensive levels. |
 
-Replace only your **Adaptive reasoning strength** section with [this ready-to-paste text](adaptive-reasoning.txt). The accepted efforts are `MEDIUM`, `HIGH`, `EXTRA_HIGH`, `MAX` and `KEEP`. Use the underscore in `EXTRA_HIGH`. The budget rule is a recommendation in the instructions. An explicit repeat is honored. KEEP and older replies without a tag leave the current effort alone, even at Max.
+For example, a reply that reports a milestone and recommends routine follow-up ends with these three separate paragraphs.
 
-Optionally emit a separate plain paragraph `[[MILESTONE]]` immediately before the final status. Put a blank line before each marker so Markdown creates separate paragraphs. Do not quote, bold, or put markers in code. Explain the required human action before the marker. Do not claim you know the exact context budget if unavailable. Marker claims are model assertions, not independent proof of completed work.
+~~~text
+[[REASONING: MEDIUM]]
 
-Use WAITING only for a real external dependency when polling is appropriate and no human action is required. Prefer `[[WAITING: Ns]]`, `[[WAITING: Nm]]` or `[[WAITING: Nh]]` with a positive integer and a total duration from 1 second through 24 hours. The interval is a suggested time to check the dependency again, not a promise that it will finish by then. Reassess after each retry. Use bare `[[WAITING]]` if no meaningful interval can be estimated. Do not combine markers or use WAITING for unfinished work that can be performed in the current turn.
+[[MILESTONE]]
 
+[[CONTINUE]]
+~~~
+
+| Final status | What the panel does |
+| --- | --- |
+| `[[CONTINUE]]` | Starts the short countdown before the next manual follow-up. |
+| `[[WAITING: 5m]]` or `[[WAITING]]` | Uses the requested interval or the configured default. The timer reminds you when to check again. |
+| `[[QA_REQUIRED]]`, `[[INPUT_REQUIRED]]`, `[[BLOCKED]]`, `[[CONTEXT_LIMIT]]` or `[[ALL_DONE]]` | Pauses without changing effort or preparing a draft. Monitoring stays armed for your next manual turn. |
+
+**Usage budget.** Medium and High are the usual targets. The instructions ask for a specific justification before selecting Extra High or Max and a reassessment after one turn. The script honors explicit repeats. `KEEP` leaves the picker unchanged, even on Max. If a project ends at an expensive level, return to Medium manually before sending another message.
 
 ## Countdown and safety
 
@@ -65,7 +75,7 @@ The expected horizontal slider is Light (0), Medium (1), High (2), Extra High (3
 | Max → Medium | Passed | The user confirmed Medium after the return request. Draft preparation was not independently verified on this leg. |
 | Medium → Extra High | Passed | The user confirmed Extra High as the destination after the Medium turn. |
 
-All three live transitions passed on [v0.3.3](https://github.com/sguzman/script-monkey/commit/b70cad19760a6de3083f8196ee29f08c1d65963a). Only CONTINUE and WAITING apply reasoning recommendations. If a project pauses or ends at Extra High or Max, select Medium manually before sending another message.
+All three live transitions passed on [v0.3.3](https://github.com/sguzman/script-monkey/commit/b70cad19760a6de3083f8196ee29f08c1d65963a).
 
 **Retest.** Update the script, reload the tab, select GPT-6.3 Astra at High and start the dry run. In a disposable conversation, send the following message. Check that the native picker reaches Max and the composer contains an unsent continue draft. Switch back to Medium manually before sending anything to avoid spending a Max turn.
 
