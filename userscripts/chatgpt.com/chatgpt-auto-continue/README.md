@@ -63,7 +63,9 @@ The expected horizontal slider is Light (0), Medium (1), High (2), Extra High (3
 | --- | --- | --- |
 | High → Max | Passed | The user confirmed Max. The v0.3.3 HUD screenshot shows Ready, Max verified and an unsent draft prepared. |
 | Max → Medium | Passed | The user confirmed Medium after the return request. Draft preparation was not independently verified on this leg. |
-| Extra High as the final target | Pending | Passing through Extra High on the way to Max does not verify stopping there. |
+| Medium → Extra High | Passed | The user confirmed Extra High as the destination after the Medium turn. |
+
+All three live transitions passed on [v0.3.3](https://github.com/sguzman/script-monkey/commit/b70cad19760a6de3083f8196ee29f08c1d65963a). Only CONTINUE and WAITING apply reasoning recommendations. If a project pauses or ends at Extra High or Max, select Medium manually before sending another message.
 
 **Retest.** Update the script, reload the tab, select GPT-6.3 Astra at High and start the dry run. In a disposable conversation, send the following message. Check that the native picker reaches Max and the composer contains an unsent continue draft. Switch back to Medium manually before sending anything to avoid spending a Max turn.
 
