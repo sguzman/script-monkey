@@ -98,4 +98,18 @@ check('unverified effort does not prepare draft',()=>{
 check('terminal status does not select effort',()=>{
  h.reset();h.set({effort:'HIGH',status:'QA_REQUIRED'});h.act();assert.equal(h.state().reasoningCalls,0);assert.equal(h.state().drafts,0);
 });
+for(const effort of ['EXTRA_HIGH','MAX']){
+ check(effort+' selects once and prepares one draft',()=>{
+  h.reset();h.set({effort});h.act();h.advance(3000);h.act();h.act();
+  assert.equal(h.state().reasoningCalls,1);assert.equal(h.state().drafts,1);
+ });
+ check(effort+' skips draft on failed verification',()=>{
+  h.reset();h.set({effort,reasoningOK:false});h.act();h.advance(3000);h.act();
+  assert.equal(h.state().drafts,0);assert.equal(h.state().reasoningCalls,1);
+ });
+ check(effort+' does not apply to a terminal marker',()=>{
+  h.reset();h.set({effort,status:'ALL_DONE'});h.act();h.advance(3000);h.act();
+  assert.equal(h.state().reasoningCalls,0);assert.equal(h.state().drafts,0);
+ });
+}
 console.log(passed+' armed-state regressions passed');
