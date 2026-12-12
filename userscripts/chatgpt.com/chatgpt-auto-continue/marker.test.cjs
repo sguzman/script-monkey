@@ -118,3 +118,25 @@ for(const cfg of [{focused:'other'},{existing:true},{attachment:true},{busy:true
  const f=sliderFixture('Medium');const result=select(f.doc,'MEDIUM',{},0);assert.equal(result.focusReturn,null);
 }
 console.log('9 focus restoration regressions passed');
+
+const readPrompt=file=>fs.readFileSync(require('node:path').join(__dirname,file),'utf8');
+const instructions=readPrompt('custom-instructions.md');
+const sharedPrompt=readPrompt('shared-instructions.md');
+const reasoningPrompt=readPrompt('reasoning-6.2.md');
+assert.equal(instructions,sharedPrompt+'\n'+reasoningPrompt,'Keep the copy-ready file in sync with both prompt sections');
+assert.equal((sharedPrompt.match(/^## /gm)||[]).length,4);
+assert.deepEqual(reasoningPrompt.match(/^## .+$/gm),['## Adaptive reasoning strength']);
+console.log('Complete prompt matches the shared sections and GPT-6.2 reasoning');
+const tags=Array.from(instructions.matchAll(/\[\[REASONING: ([A-Z_]+)\]\]/g),m=>m[1]);
+assert.deepEqual(tags,['MEDIUM','HIGH','KEEP']);
+const {parseStatus,parseReasoning}=new Function(parser+';return {parseStatus,parseReasoning};')();
+const examples=new Set(instructions.match(/\[\[[^\]\n]+\]\]/g));
+const statuses=new Set();
+for(const example of examples){
+ const status=parseStatus(example);
+ if(status)statuses.add(status);
+ else assert.ok(example==='[[MILESTONE]]'||parseReasoning(example),'Unsupported instruction marker '+example);
+}
+assert.deepEqual(statuses,new Set(['CONTINUE','ALL_DONE','QA_REQUIRED','INPUT_REQUIRED','BLOCKED','CONTEXT_LIMIT','WAITING']));
+assert.ok(examples.has('[[MILESTONE]]'));
+console.log(examples.size+' distinct custom instruction markers validated');
