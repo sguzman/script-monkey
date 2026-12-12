@@ -285,7 +285,14 @@ for(const [start,target] of [['low','MAX'],['medium','EXTRA_HIGH'],['xhigh','MED
 }
 console.log(handoffs+' multi-step draft handoffs passed');
 
-const instructions=fs.readFileSync(require('node:path').join(__dirname,'custom-instructions.md'),'utf8');
+const readPrompt=file=>fs.readFileSync(require('node:path').join(__dirname,file),'utf8');
+const instructions=readPrompt('custom-instructions.md');
+const sharedPrompt=readPrompt('shared-instructions.md');
+const reasoningPrompt=readPrompt('reasoning-6.3.md');
+assert.equal(instructions,sharedPrompt+'\n'+reasoningPrompt,'Keep the copy-ready file in sync with both prompt sections');
+assert.equal((sharedPrompt.match(/^## /gm)||[]).length,4);
+assert.deepEqual(reasoningPrompt.match(/^## .+$/gm),['## Adaptive reasoning strength']);
+console.log('Complete prompt matches the shared sections and GPT-6.3 reasoning');
 const tags=Array.from(instructions.matchAll(/\[\[REASONING: ([A-Z_]+)\]\]/g),m=>m[1]);
 assert.deepEqual(tags,[...targets,'KEEP']);
 const {parseStatus,parseReasoning}=new Function(parser+';return {parseStatus,parseReasoning};')();

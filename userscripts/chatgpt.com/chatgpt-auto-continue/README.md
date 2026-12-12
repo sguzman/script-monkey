@@ -7,7 +7,7 @@ Auto-Continue v0.3.3 watches an ongoing ChatGPT project, displays the next step 
 ## Setup
 
 1. Enable [Chat Signals](https://github.com/sguzman/chat-signals) and install the userscript with Tampermonkey. Reload any open ChatGPT tabs. No build is needed.
-2. Open [custom-instructions.md](custom-instructions.md) and use **Copy raw file** to copy the five sections. Paste them into your ChatGPT custom instructions and save. Replace any older version of these sections, keeping unrelated preferences. If you already use the same five sections, skip this step.
+2. For a new setup, open [the complete instructions](custom-instructions.md), choose **Copy raw file** and paste the five sections into your custom instructions. Keep unrelated preferences. If the first four sections are already in place, replace only [Adaptive reasoning strength for GPT-6.3 Astra in Work](reasoning-6.3.md).
 3. For automatic reasoning changes, choose **GPT-6.3 Astra** by name in Work. For reminders and drafts alone, turn off **Apply reasoning recommendation** in the gear menu.
 4. Open an approved project and click **Start dry run**. Send a new message or start monitoring while a reply is being generated. After a reload, send a fresh message to resume monitoring.
 5. At **Ready**, check the selected effort and review the draft. Send it when you want to proceed. The panel then watches the next reply.
@@ -22,15 +22,17 @@ The gear sets the maximum observed manual follow-ups (default 30), short delay (
 
 ## How the protocol works
 
+The [shared instructions](shared-instructions.md) cover execution, status markers, waiting and formatting. Append the [reasoning section for GPT-6.3 Astra in Work](reasoning-6.3.md) after a blank line. The [complete file](custom-instructions.md) already combines both parts. Use either the complete file or the parts to avoid duplicating instructions.
+
 The [custom instructions](custom-instructions.md) tell ChatGPT how to handle ongoing projects and format the end of each reply. The script reads that footer. Ordinary conversations do not need markers.
 
 | Section | Purpose |
 | --- | --- |
-| [Long-lived project execution](custom-instructions.md#long-lived-project-execution) | Keeps each continuation within the approved scope and preserves progress for handoff. |
-| [Automation protocol](custom-instructions.md#automation-protocol) | Distinguishes more work, a wait, a request for help and completion. |
-| [Adaptive waiting](custom-instructions.md#adaptive-waiting) | Sets the next suggested check between one second and 24 hours. |
-| [Marker formatting](custom-instructions.md#marker-formatting) | Places the reasoning recommendation first, an optional milestone second and the status last. |
-| [Adaptive reasoning strength](custom-instructions.md#adaptive-reasoning-strength) | Recommends an effort for the next turn and limits prolonged use of expensive levels. |
+| [Long-lived project execution](shared-instructions.md#long-lived-project-execution) | Keeps each continuation within the approved scope and preserves progress for handoff. |
+| [Automation protocol](shared-instructions.md#automation-protocol) | Distinguishes more work, a wait, a request for help and completion. |
+| [Adaptive waiting](shared-instructions.md#adaptive-waiting) | Sets the next suggested check between one second and 24 hours. |
+| [Marker formatting](shared-instructions.md#marker-formatting) | Places the reasoning recommendation first, an optional milestone second and the status last. |
+| [Adaptive reasoning strength](reasoning-6.3.md) | Recommends an effort for the next turn and limits prolonged use of expensive levels. |
 
 For example, a reply that reports a milestone and recommends routine follow-up ends with these three separate paragraphs.
 
