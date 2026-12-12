@@ -162,13 +162,49 @@ for(const [text,child,allowed] of buttonCases){
  const get=trigger.getAttribute;
  trigger.getAttribute=k=>k==='aria-label'?'Select ChatGPT model':get(k);
  trigger.innerText=trigger.textContent=text;
- trigger.querySelectorAll=()=>[{innerText:child,textContent:child,getClientRects:()=>[{}]}];
+ trigger.querySelectorAll=sel=>sel==='[data-model-selection-label]'?[]:[{innerText:child,textContent:child,getClientRects:()=>[{}]}];
  let r;
  for(let t=0;t<4000;t+=350){r=select(f.doc,'MAX',state,t);if(r.done)break;}
  assert.equal(r.ok,allowed,text+' / '+child);
  assert.deepEqual(f.keys,allowed?['ArrowRight','ArrowRight','Escape']:[]);
 }
 console.log(buttonCases.length+' nested composer caption checks passed');
+
+// Minimal reconstruction of the Firefox trigger. The animated, aria-hidden
+// efforts are real text nodes even at opacity zero. They are not slider stops.
+function firefoxPicker({slug='gpt-6.3-astra-wm',name='GPT-6.3 Astra',duplicate=false}={}){
+ const f=sliderFixture('High',{model:null}),trigger=f.doc.querySelectorAll('button')[0];
+ const all='NoneMinimalLightMediumHighExtra HighMaxUltraPersistent';
+ const labels={medium:'Medium',high:'High',xhigh:'Extra High',max:'Max'};
+ const get=trigger.getAttribute;
+ trigger.getAttribute=k=>k==='aria-label'?'Select ChatGPT model':get(k);
+ const model={textContent:name,innerText:name,getClientRects:()=>[{}],getAttribute:k=>k==='data-model-selection-label'?slug:null};
+ const spans=[model,...Object.values(labels).map(textContent=>({textContent,getClientRects:()=>[{}]}))];
+ trigger.querySelectorAll=sel=>sel==='[data-model-selection-label]'?(duplicate?[model,model]:[model]):spans;
+ for(const key of ['textContent','innerText'])Object.defineProperty(trigger,key,{get:()=>name+'\u00a0'+labels[f.selected()]+all});
+ return {...f,changeSlug:value=>slug=value};
+}
+let firefoxChecks=0;
+for(const [effort,expected] of [['MAX','max'],['EXTRA_HIGH','xhigh'],['MEDIUM','medium'],['HIGH','high']]){
+ const f=firefoxPicker(),state={};let r;
+ for(let t=0;t<4000;t+=350){r=select(f.doc,effort,state,t);if(r.done)break;}
+ assert.equal(r.ok,true,r.message);assert.equal(f.selected(),expected);
+ if(effort==='MAX')assert.deepEqual(f.keys,['ArrowRight','ArrowRight','Escape']);
+ firefoxChecks++;
+}
+for(const config of [{slug:'gpt-6.2-astra-wm'},{slug:'gpt-6.3-sol-wm'},{slug:'gpt-6.30-astra-wm'},
+ {slug:'gpt-6.3-astra-wm-preview'},{slug:''},{duplicate:true},{name:'GPT-6.4 Astra'}]){
+ const f=firefoxPicker(config);
+ assert.equal(select(f.doc,'MAX',{},0).ok,false);assert.deepEqual(f.keys,[]);firefoxChecks++;
+}
+{
+ const f=firefoxPicker(),state={};
+ select(f.doc,'MAX',state,0);select(f.doc,'MAX',state,350);
+ f.changeSlug('gpt-6.4-astra-wm');
+ assert.equal(select(f.doc,'MAX',state,700).ok,false);
+ assert.deepEqual(f.keys,['ArrowRight']);firefoxChecks++;
+}
+console.log(firefoxChecks+' Firefox model label and hidden effort checks passed');
 
 let guards=0;
 for(const config of [{range:'2'},{range:'3'},{range:'5'},{wrong:true},{duplicate:true},{focus:false},
