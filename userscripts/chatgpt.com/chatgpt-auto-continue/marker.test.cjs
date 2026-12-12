@@ -118,3 +118,18 @@ for(const cfg of [{focused:'other'},{existing:true},{attachment:true},{busy:true
  const f=sliderFixture('Medium');const result=select(f.doc,'MEDIUM',{},0);assert.equal(result.focusReturn,null);
 }
 console.log('9 focus restoration regressions passed');
+
+const instructions=fs.readFileSync(require('node:path').join(__dirname,'custom-instructions.md'),'utf8');
+const tags=Array.from(instructions.matchAll(/\[\[REASONING: ([A-Z_]+)\]\]/g),m=>m[1]);
+assert.deepEqual(tags,['MEDIUM','HIGH','KEEP']);
+const {parseStatus,parseReasoning}=new Function(parser+';return {parseStatus,parseReasoning};')();
+const examples=new Set(instructions.match(/\[\[[^\]\n]+\]\]/g));
+const statuses=new Set();
+for(const example of examples){
+ const status=parseStatus(example);
+ if(status)statuses.add(status);
+ else assert.ok(example==='[[MILESTONE]]'||parseReasoning(example),'Unsupported instruction marker '+example);
+}
+assert.deepEqual(statuses,new Set(['CONTINUE','ALL_DONE','QA_REQUIRED','INPUT_REQUIRED','BLOCKED','CONTEXT_LIMIT','WAITING']));
+assert.ok(examples.has('[[MILESTONE]]'));
+console.log(examples.size+' distinct custom instruction markers validated');
