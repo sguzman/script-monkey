@@ -16,7 +16,7 @@ configurationStep=(doc,target,attempt,now)=>{selectionCalls.push({...target});re
 `+runtime+`
 return {run,BASELINE,manualPolicy,tick:()=>runPolicy(run,signal,pair,now+=350),set:x=>{if('signal'in x)signal=x.signal;if('pair'in x)pair=x.pair;if('baselineVerified'in x)baselineVerified=x.baselineVerified;if('eligible'in x)eligible=x.eligible;if('confirmed'in x)confirmed=x.confirmed;if('storageOK'in x)storageOK=x.storageOK;if('selectOK'in x)selectOK=x.selectOK;if('done'in x)done=x.done;if('shared'in x)sharedReceipt=x.shared?{target:BASELINE}:null;},state:()=>({debtRoute,selectionCalls,messages,pauses,confirmCalls})};
 `);
-const approved={model:'GPT-6.1 Terra',effort:'Medium',speed:'Standard'};
+const approved={model:'GPT-6.1 Terra',effort:'Medium'};
 let n=0;const check=(name,fn)=>{fn();n++;console.log('PASS '+name);};
 check('one-turn override sets debt, waits for a manually sent turn, reverts even before terminal footer',()=>{
  const h=make(null);h.manualPolicy(approved,'override');
