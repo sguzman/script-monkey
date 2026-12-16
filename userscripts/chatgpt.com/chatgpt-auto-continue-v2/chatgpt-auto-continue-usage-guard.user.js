@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue Usage Guard
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.1.0
+// @version      0.1.1
 // @description  Usage-guarded project continuation: verified Luna Medium Standard, explicit one-turn overrides, unsent drafts only.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -63,6 +63,7 @@ function findField(doc,field){
       fieldAttrs.model.some(k=>e.hasAttribute(k))||e.getAttribute('data-composer-navigation-target')==='model';
   });
 }
+const SHARED_PICKER='button[data-composer-navigation-target="reasoning"][data-selected-reasoning-effort][aria-label="Select ChatGPT model"][aria-haspopup="menu"]';
 function allowedFocus(doc,control,returnFocus){
   const active=doc.activeElement;
   return !active||active===doc.body||active===doc.documentElement||active===control||active===returnFocus||
@@ -71,13 +72,51 @@ function allowedFocus(doc,control,returnFocus){
 let selectorDiagnostic=null;
 function captureSelectorDiagnostic(doc,stage){
   try{
-    const attrs=['role','type','data-testid','data-state','data-composer-navigation-target','data-selected-model','data-selected-model-slug','data-selected-reasoning-effort','data-selected-effort','data-selected-speed','data-selected-speed-mode','aria-expanded','aria-haspopup','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext','aria-checked','aria-selected','aria-orientation'];
-    const safe=v=>/^(?:gpt[- ]6(?:\.[12])?[- ](?:luna|terra|sol|astra)|6(?:\.[12])? (?:luna|terra|sol|astra)|default|medium|high|low|light|instant|extra high|max|standard|fast|ultrafast|select chatgpt model|model|reasoning|thinking|reasoning effort|thinking effort|speed|execution speed|[0-9]+(?:\.[0-9]+)?)$/i.test(String(v??'').trim())?String(v).trim():null;
-    const describe=e=>{const out={tag:e.tagName.toLowerCase()};for(const k of attrs){const v=e.getAttribute(k);if(v!==null&&/^[a-z0-9_. -]{1,100}$/i.test(v))out[k]=v;}for(const k of ['aria-label','title']){const v=safe(e.getAttribute(k));if(v)out[k]=v;}const t=safe(e.textContent);if(t)out.label=t;return out;};
-    const controls=Array.from(new Set([...Object.values(selectors).flatMap(s=>Array.from(doc.querySelectorAll(s))),...Array.from(doc.querySelectorAll('button[aria-haspopup]'))])).filter(visible).slice(0,30).map(describe);
-    const roots=Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"],[role="dialog"]')).filter(visible).slice(0,10).map(e=>({root:describe(e),children:Array.from(e.querySelectorAll('button,[role],input')).filter(visible).slice(0,60).map(describe)}));
-    selectorDiagnostic={version:'0.1.0',stage,controls,roots};
+    const attrs=['role','type','data-testid','data-state','data-composer-navigation-target','data-selected-model','data-selected-model-slug','data-selected-reasoning-effort','data-selected-effort','data-selected-speed','data-selected-speed-mode','aria-expanded','aria-haspopup','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext','aria-checked','aria-selected','aria-pressed','aria-current','aria-orientation'];
+    const safe=v=>/^(?:gpt[- ]6(?:\.[12])?[- ](?:luna|terra|sol|astra)|6(?:\.[12])? (?:luna|terra|sol|astra)|default|medium|high|low|light|instant|extra high|max|standard|fast|ultrafast|select chatgpt model|model|models|more models|other models|all models|legacy models|model settings|reasoning|thinking|reasoning effort|thinking effort|speed|execution speed|[0-9]+(?:\.[0-9]+)?)$/i.test(String(v??'').trim())?String(v).trim():null;
+    const describe=e=>{
+      const out={tag:e.tagName.toLowerCase()};
+      for(const k of attrs){const v=e.getAttribute(k);if(v!==null&&/^[a-z0-9_. -]{1,100}$/i.test(v))out[k]=v;}
+      for(const k of ['aria-label','title','data-value']){const v=safe(e.getAttribute(k));if(v)out[k]=v;}
+      const t=safe(e.textContent);if(t)out.label=t;
+      const nested=Array.from(e.querySelectorAll?.('span,div,label,strong')||[]).slice(0,100).map(n=>safe(n.textContent)).filter(Boolean);
+      if(nested.length)out.labels=[...new Set(nested)].slice(0,20);
+      return out;
+    };
+    const nodes=Array.from(new Set([...Object.values(selectors).flatMap(s=>Array.from(doc.querySelectorAll(s))),...Array.from(doc.querySelectorAll('button[aria-haspopup]'))])).filter(visible).slice(0,30);
+    const controls=nodes.map(describe);
+    const roots=Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"],[role="dialog"]')).filter(visible).slice(0,10).map(e=>({
+      root:describe(e),
+      controlledBy:nodes.map((n,i)=>n.getAttribute('aria-controls')&&doc.getElementById(n.getAttribute('aria-controls'))===e?i:null).filter(i=>i!==null),
+      labelledBy:nodes.map((n,i)=>n.id&&(e.getAttribute('aria-labelledby')||'').split(/\s+/).includes(n.id)?i:null).filter(i=>i!==null),
+      children:Array.from(e.querySelectorAll('button,[role],input,label')).filter(visible).slice(0,60).map(describe)
+    }));
+    selectorDiagnostic={version:'0.1.1',stage,controls,roots};
   }catch{}
+}
+// This exact shared trigger was observed in the signed-in user's v0.1.0
+// diagnostic. Its closed state exposes effort, but NOT model or speed.
+// Open it once for structural evidence only; never select an option on
+// this unmapped layout, even if a label appears to match.
+function sharedPickerProbe(doc,state,now,fail){
+  const matches=Array.from(doc.querySelectorAll(SHARED_PICKER)).filter(visible);
+  if(matches.length!==1)return fail('model control missing or ambiguous.');
+  const control=matches[0];
+  const menus=()=>Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"],[role="dialog"]')).filter(visible);
+  if(state.stage&&state.control!==control)return fail('Unified picker trigger changed.');
+  if(control.getAttribute('aria-expanded')==='true'&&menus().length){
+    return fail('Unified picker captured; model and speed mapping not verified.');
+  }
+  if(state.stage==='probe-shared-opening'){
+    if(now>=state.deadline)return fail('Unified picker did not expose a visible menu.');
+    return {done:false,message:'Capturing unified picker structure (no selections)…'};
+  }
+  if(state.stage||menus().length||!allowedFocus(doc,control,state.focusReturn))return fail('Another menu or control is active.');
+  state.stage='probe-shared-opening';state.control=control;state.deadline=now+3000;
+  if(typeof doc.defaultView?.PointerEvent==='function'&&control.hasAttribute('aria-expanded')){
+    control.dispatchEvent(new doc.defaultView.PointerEvent('pointerdown',{bubbles:true,cancelable:true,button:0,buttons:1,pointerType:'mouse',isPrimary:true,ctrlKey:false}));
+  }else control.click();
+  return {done:false,message:'Opening observed unified picker for a read-only diagnostic…'};
 }
 function configVerified(doc,target){
   try{return validConfig(target)&&['model','effort','speed'].every(field=>{
@@ -96,6 +135,7 @@ function configurationStep(doc,target,state,now){
     if(state.index===undefined)state.index=0;
     if(state.index===fields.length)return configVerified(doc,target)?{done:true,ok:true,message:target.model+' / '+target.effort+' / Standard verified.',focusReturn:state.focusReturn}:fail('Final configuration not verified.');
     const field=fields[state.index],value=target[field],controls=findField(doc,field);
+    if(field==='model'&&controls.length===0)return sharedPickerProbe(doc,state,now,fail);
     if(controls.length!==1)return fail(field+' control missing or ambiguous.');
     const control=controls[0],selected=readField(field,control,value),expanded=control.getAttribute('aria-expanded')==='true';
     const menus=()=>Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"]')).filter(visible);
@@ -224,7 +264,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v2';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.0</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Medium · Standard</small><button id="baseline">Set baseline</button><label for="override">One-turn override</label><select id="override" style="max-width:100%"><option value="GPT-6 Luna|High">Luna · High</option><option value="GPT-6.1 Terra|Medium">Terra · Medium</option><option value="GPT-6.1 Terra|High">Terra · High</option><option value="GPT-6.2 Sol|Medium">Sol · Medium (one-time)</option><option value="GPT-6.2 Sol|High">Sol · High (one-time)</option></select> <button id="approve">Approve once</button></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.1</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Medium · Standard</small><button id="baseline">Set baseline</button><label for="override">One-turn override</label><select id="override" style="max-width:100%"><option value="GPT-6 Luna|High">Luna · High</option><option value="GPT-6.1 Terra|Medium">Terra · Medium</option><option value="GPT-6.1 Terra|High">Terra · High</option><option value="GPT-6.2 Sol|Medium">Sol · Medium (one-time)</option><option value="GPT-6.2 Sol|High">Sol · High (one-time)</option></select> <button id="approve">Approve once</button></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -364,7 +404,7 @@ function signalState(phase, confidence, reason, title) {
     let tail=[];
     const t=turns();
     const result=marker(t.assistant,details=>{tail=details;});
-    return JSON.stringify({version:'0.1.0',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
+    return JSON.stringify({version:'0.1.1',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
   };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);
