@@ -1,4 +1,4 @@
-# ChatGPT Auto-Continue Usage Guard — v0.1.0 candidate
+# ChatGPT Auto-Continue Usage Guard — v0.1.1 candidate
 
 Separate replacement for the retired v0.2.15. The original archive and inert legacy URL remain untouched. This candidate is not listed in the active catalog and has **not** passed live Plus-picker QA.
 
@@ -20,16 +20,22 @@ Use the [new project prompt](PROMPT.md) as the automation portion of global inst
 
 ## Verification
 
-Node syntax check and 111 dependency-free synthetic checks passed:
+Node syntax check and 112 dependency-free synthetic checks passed:
 - 42 inherited status-marker and 13 reasoning-footer cases;
 - 7 inherited draft safety checks;
 - 25 armed-state regressions (including refusal of unapproved HIGH);
-- 14 model/effort/speed selector checks;
+- 15 model/effort/speed selector checks;
 - 10 one-turn approval, restoration, failure and reload checks.
 
 Run `node --check chatgpt-auto-continue-usage-guard.user.js`, then `node marker.test.cjs`, `node armed-state.test.cjs`, `node selector.test.cjs`, `node policy.test.cjs`.
 
 **Important limitation:** the cloud browser was signed out. These are synthetic fixtures, not evidence that the newly unified Plus picker exposes the expected native controls. No screenshot-dependent mapping or positional slider assumption was introduced; unsupported layouts fail closed. In the user's live browser, test baseline from the current Sol High selection, then one explicitly approved Terra Medium turn and restoration to baseline; leave no further iterations running if selection cannot be verified. If a control/option is unavailable, use Tampermonkey → **Copy model/effort/speed diagnostic** and provide the resulting bounded structural snapshot. It excludes conversation text, arbitrary text, form values and URLs. One targeted adapter revision can then use actual markup rather than guessing.
+
+## Live finding and targeted v0.1.1 probe (2026-12-16)
+
+The user's v0.1.0 failure snapshot identifies exactly one visible native button with `data-composer-navigation-target="reasoning"`, `data-selected-reasoning-effort="high"`, `aria-label="Select ChatGPT model"`, and `aria-haspopup="menu"`. It has no independent model/speed attribute; the popup was closed. The legacy adapter deliberately rejected this shared trigger. v0.1.1 recognizes that exact observed trigger and opens it once, capturing linked menu structure, allowlisted nested labels and selection attributes, then pauses **without selecting an option**. It does not claim live model or speed switching works.
+
+Update the candidate, reload, and arm (or click Set baseline). After the picker opens and the HUD pauses, copy **model/effort/speed diagnostic** from the Tampermonkey menu. The retained failure snapshot contains the open menu even if the menu closes. No message or model change is needed for this diagnostic. The next adapter change must use that observed open-menu evidence.
 
 ## Current state
 
