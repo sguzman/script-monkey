@@ -1,4 +1,4 @@
-# ChatGPT Auto-Continue Usage Guard — v0.1.1 candidate
+# ChatGPT Auto-Continue Usage Guard — v0.1.2 candidate
 
 Separate replacement for the retired v0.2.15. The original archive and inert legacy URL remain untouched. This candidate is not listed in the active catalog and has **not** passed live Plus-picker QA.
 
@@ -20,22 +20,28 @@ Use the [new project prompt](PROMPT.md) as the automation portion of global inst
 
 ## Verification
 
-Node syntax check and 112 dependency-free synthetic checks passed:
+Node syntax check and 117 dependency-free synthetic checks passed:
 - 42 inherited status-marker and 13 reasoning-footer cases;
 - 7 inherited draft safety checks;
 - 25 armed-state regressions (including refusal of unapproved HIGH);
-- 15 model/effort/speed selector checks;
-- 10 one-turn approval, restoration, failure and reload checks.
+- 19 model/effort/speed selector checks;
+- 11 one-turn approval, restoration, failure and reload checks.
 
 Run `node --check chatgpt-auto-continue-usage-guard.user.js`, then `node marker.test.cjs`, `node armed-state.test.cjs`, `node selector.test.cjs`, `node policy.test.cjs`.
 
-**Important limitation:** the cloud browser was signed out. These are synthetic fixtures, not evidence that the newly unified Plus picker exposes the expected native controls. No screenshot-dependent mapping or positional slider assumption was introduced; unsupported layouts fail closed. In the user's live browser, test baseline from the current Sol High selection, then one explicitly approved Terra Medium turn and restoration to baseline; leave no further iterations running if selection cannot be verified. If a control/option is unavailable, use Tampermonkey → **Copy model/effort/speed diagnostic** and provide the resulting bounded structural snapshot. It excludes conversation text, arbitrary text, form values and URLs. One targeted adapter revision can then use actual markup rather than guessing.
+**Important limitation:** the user has supplied actual closed and open picker diagnostics, but the v0.1.2 switching behavior is not live-verified yet. Fixtures verify the bounded adapter rather than pretending to be live QA. A native Standard speed setting has not yet been observed. If no explicit setting is available, the script pauses and never prepares a continuation. Do not test an expensive override just for QA; use it only for an approved real task after the baseline works.
 
 ## Live finding and targeted v0.1.1 probe (2026-12-16)
 
 The user's v0.1.0 failure snapshot identifies exactly one visible native button with `data-composer-navigation-target="reasoning"`, `data-selected-reasoning-effort="high"`, `aria-label="Select ChatGPT model"`, and `aria-haspopup="menu"`. It has no independent model/speed attribute; the popup was closed. The legacy adapter deliberately rejected this shared trigger. v0.1.1 recognizes that exact observed trigger and opens it once, capturing linked menu structure, allowlisted nested labels and selection attributes, then pauses **without selecting an option**. It does not claim live model or speed switching works.
 
-Update the candidate, reload, and arm (or click Set baseline). After the picker opens and the HUD pauses, copy **model/effort/speed diagnostic** from the Tampermonkey menu. The retained failure snapshot contains the open menu even if the menu closes. No message or model change is needed for this diagnostic. The next adapter change must use that observed open-menu evidence.
+The v0.1.1 expanded capture confirms the root menu is both controlled and labelled by the shared trigger. It contains model radio items for GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol and Default (checked despite the closed Sol High label); a horizontal effort slider with observed range 0–4 and current High at 2; and one submenu trigger with no allowlisted label. There was no Standard speed evidence.
+
+## v0.1.2 implementation
+
+The unified adapter selects the exact explicit model radio, verifies its checked state (reopening if necessary), and adjusts reasoning with a single adjacent key based on the explicit selected effort, not an assumed slider position. It requires exact effort readback. It seeks explicit Standard speed evidence and, if necessary, opens the unique owned submenu for inspection without choosing unrelated options. If Standard is exposed as a selectable radio/option, it selects and verifies Standard; otherwise it pauses. No inference from an absent speed control. Verified picker closure and closed model/effort readback are required before any draft. Before an explicitly approved one-turn override on the unified picker, re-verify the baseline using the full transaction.
+
+**Live test:** update, reload, and click Arm after the current response completes (if already armed and paused, click Set baseline). No message is needed. Check whether the HUD reports Luna Medium Standard verified. If it pauses, send the retained **Copy model/effort/speed diagnostic**. This will reveal exactly what happened, including any expanded submenu. Do not use a higher model just to test.
 
 ## Current state
 
