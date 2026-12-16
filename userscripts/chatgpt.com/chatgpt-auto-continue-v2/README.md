@@ -1,6 +1,6 @@
 # ChatGPT Auto-Continue Usage Guard — v0.1.3 candidate
 
-Separate replacement for the retired v0.2.15. The original archive and inert legacy URL remain untouched. This candidate is not listed in the active catalog and has **not** passed live Plus-picker QA.
+Separate replacement for the retired v0.2.15. The original archive and inert legacy URL remain untouched. This candidate is not listed in the active catalog and has passed live Luna Medium baseline selection; live override selection is pending.
 
 ## Install for the single batched QA
 
@@ -20,16 +20,17 @@ Use the [new project prompt](PROMPT.md) as the automation portion of global inst
 
 ## Verification
 
-Node syntax check and 117 dependency-free synthetic checks passed:
+Node syntax check and 189 dependency-free synthetic checks passed on v0.1.3:
 - 42 inherited status-marker and 13 reasoning-footer cases;
 - 7 inherited draft safety checks;
 - 25 armed-state regressions (including refusal of unapproved HIGH);
 - 18 model/effort selector checks;
-- 11 one-turn approval, restoration, failure and reload checks.
+- 11 one-turn approval, restoration, failure and reload checks;
+- 72 additional unified-picker transitions (all 36 start/target pairs across six allowed configurations, at two mock speed values; no submenu or speed interaction).
 
 Run `node --check chatgpt-auto-continue-usage-guard.user.js`, then `node marker.test.cjs`, `node armed-state.test.cjs`, `node selector.test.cjs`, `node policy.test.cjs`.
 
-**Important limitation:** the user has supplied actual closed and open picker diagnostics, but the v0.1.2 switching behavior is not live-verified yet. Fixtures verify the bounded adapter rather than pretending to be live QA. A native Standard speed setting has not yet been observed. If no explicit setting is available, the script pauses and never prepares a continuation. Do not test an expensive override just for QA; use it only for an approved real task after the baseline works.
+**Important limitation:** live Luna Medium selection is verified by the user's v0.1.3 HUD and native composer screenshots. The selector matrix and restoration are tested synthetically; live override selection and post-turn restoration are not yet verified. Speed is user-controlled and never inspected.
 
 ## Live finding and targeted v0.1.1 probe (2026-12-16)
 
@@ -45,8 +46,8 @@ The unified adapter selects the exact explicit model radio and verifies its chec
 
 ## v0.1.3 speed policy
 
-Speed is entirely user-controlled. The script never opens speed submenus, selects speed options, or checks speed as a condition of continuation. Set Normal manually in ChatGPT. Model selection may affect platform defaults; the script cannot guarantee or verify speed. Live model and reasoning switching has been observed by the user; the revised no-speed flow still needs one live confirmation.
+Speed is entirely user-controlled. The script never opens speed submenus, selects speed options, or checks speed as a condition of continuation. Set Normal manually in ChatGPT. Model selection may affect platform defaults; the script cannot guarantee or verify speed. The user observed the v0.1.3 baseline-ready HUD and native Luna Medium composer.
 
 ## Current state
 
-Candidate and prompt are ready for live QA; do not claim production readiness or add to the active catalog until the picker behavior is verified. Design outline: [REPLACEMENT-DESIGN.md](../chatgpt-auto-continue/REPLACEMENT-DESIGN.md).
+Baseline is live-verified; live override QA remains pending. To check selection without submitting prompts, arm after a completed turn, ensure the composer is empty, click Set baseline and await verification. For each of Luna High, Terra Medium, Terra High, Sol Medium and Sol High, select the configuration in the HUD, click Approve once and confirm, verify the native composer, then click Set baseline and await verification before the next selection. No messages need to be submitted for this selection-only QA. Finish at baseline. Automatic post-turn restoration is a separate check requiring an actual approved turn. Do not add to the active catalog until the agreed QA is complete. Design outline: [REPLACEMENT-DESIGN.md](../chatgpt-auto-continue/REPLACEMENT-DESIGN.md).
