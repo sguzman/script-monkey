@@ -69,7 +69,7 @@ function sharedFixture(opts={}){
  doc.querySelectorAll=sel=>[selectors.model,selectors.effort,api.SHARED_PICKER,'button[aria-haspopup]'].includes(sel)?[trigger]:sel.startsWith('[role="menu"]')?(expanded?[root,...(subOpen?[sub]:[])]:[]):[];
  return {doc,clicks,state:()=>({selected,displayModel,effort,speed,expanded,subOpen})};
 }
-check('observed unified picker selects the exact explicit model, named effort and verified speed',()=>{
+check('observed unified picker selects the exact explicit model and named effort without touching speed',()=>{
  const f=sharedFixture();const result=run(f);assert(result.ok,result.message);
  assert.deepEqual(f.state(),{selected:'GPT-6 Luna',displayModel:'GPT-6 Luna',effort:'Medium',speed:'Standard',expanded:false,subOpen:false});
  assert.equal(f.clicks.filter(x=>x.startsWith('model:')).length,1);
@@ -85,3 +85,16 @@ check('native slider refusal performs one bounded attempt and fails closed',()=>
  const f=sharedFixture({effortRefuses:true});const result=run(f);assert(!result.ok);assert.equal(f.clicks.filter(x=>x==='effort:ArrowLeft').length,1);assert(!f.clicks.includes('submenu'));
 });
 console.log(n+' selector regressions passed');
+
+const allowed=['GPT-6 Luna','GPT-6.1 Terra','GPT-6.2 Sol'].flatMap(model=>['Medium','High'].map(effort=>({model,effort})));
+let transitions=0;
+for(const start of allowed)for(const target of allowed)for(const speed of ['Standard','Fast']){
+ const f=sharedFixture({selected:start.model,displayModel:start.model,effort:start.effort,speed});
+ const result=run(f,target);
+ assert(result.ok,JSON.stringify({start,target,result}));
+ assert.deepEqual(f.state(),{selected:target.model,displayModel:target.model,effort:target.effort,speed,expanded:false,subOpen:false});
+ assert(api.configVerified(f.doc,target));
+ assert(!f.clicks.includes('submenu')&&!f.clicks.some(x=>x.startsWith('speed:')));
+ transitions++;
+}
+console.log(transitions+' unified picker switching transitions passed (all six authorized configurations, both mock speed values)');
