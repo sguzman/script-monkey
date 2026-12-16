@@ -28,14 +28,14 @@ function fixture(initial={model:'GPT-6.2 Sol',effort:'High',speed:'Fast'},opts={
 }
 function run(f,target=BASELINE){const state={};for(let now=0;now<=12000;now+=350){const r=configurationStep(f.doc,target,state,now);if(r.done)return r;}throw Error('selector did not terminate');}
 let n=0;const check=(name,fn)=>{fn();n++;console.log('PASS '+name);};
-check('baseline from Sol High Fast selects exact allowed values',()=>{const f=fixture();assert(run(f).ok);assert.deepEqual(f.selected,BASELINE);assert.deepEqual(f.clicks,[['model','GPT-6 Luna'],['effort','Medium'],['speed','Standard']]);});
+check('baseline from Sol High Fast selects exact allowed values',()=>{const f=fixture();assert(run(f).ok);assert.equal(f.selected.model,BASELINE.model);assert.equal(f.selected.effort,BASELINE.effort);assert.equal(f.selected.speed,'Fast');assert.deepEqual(f.clicks,[['model','GPT-6 Luna'],['effort','Medium']]);});
 check('baseline already selected never clicks',()=>{const f=fixture(BASELINE);assert(run(f).ok);assert.equal(f.clicks.length,0);});
-check('approved Terra or Sol configurations verify independently',()=>{for(const model of ['GPT-6.1 Terra','GPT-6.2 Sol'])for(const effort of ['Medium','High']){const f=fixture(BASELINE);assert(run(f,{model,effort,speed:'Standard'}).ok);assert.equal(f.selected.model,model);assert.equal(f.selected.effort,effort);}});
-check('invalid model, effort and speed produce no clicks',()=>{for(const target of [{...BASELINE,model:'GPT-6.3 Astra'},{...BASELINE,model:'Default'},{...BASELINE,effort:'Max'},{...BASELINE,speed:'Fast'}]){const f=fixture();assert(!run(f,target).ok);assert.equal(f.clicks.length,0);}});
+check('approved Terra or Sol configurations verify independently',()=>{for(const model of ['GPT-6.1 Terra','GPT-6.2 Sol'])for(const effort of ['Medium','High']){const f=fixture(BASELINE);assert(run(f,{model,effort}).ok);assert.equal(f.selected.model,model);assert.equal(f.selected.effort,effort);}});
+check('invalid model, effort and speed produce no clicks',()=>{for(const target of [{...BASELINE,model:'GPT-6.3 Astra'},{...BASELINE,model:'Default'},{...BASELINE,effort:'Max'}]){const f=fixture();assert(!run(f,target).ok);assert.equal(f.clicks.length,0);}});
 for(const opt of [{missing:'model'},{ambiguous:'model'},{duplicate:'model'},{noTarget:'model'},{slider:'model'},{otherFocus:true}]){
  check(JSON.stringify(opt)+' fails closed',()=>{const f=fixture(undefined,opt);assert(!run(f).ok);assert.equal(f.clicks.length,0);});
 }
-check('absent speed evidence blocks completion',()=>{const f=fixture(undefined,{missing:'speed'});assert(!run(f).ok);assert(!api.configVerified(f.doc,BASELINE));});
+check('speed control is never required or selected',()=>{const f=fixture();assert(run(f).ok);assert(!('speed' in selectors));assert(!f.clicks.some(([field])=>field==='speed'));assert.equal(f.selected.speed,'Fast');});
 check('unverified selection never reports ready',()=>{const f=fixture(undefined,{noChange:'model'});assert(!run(f).ok);assert.equal(f.clicks.length,1);});
 check('configuration drift during selection prevents success',()=>{const f=fixture(BASELINE),state={};assert(!configurationStep(f.doc,BASELINE,state,0).done);f.selected.model='GPT-6.2 Sol';configurationStep(f.doc,BASELINE,state,10);configurationStep(f.doc,BASELINE,state,20);assert(!configurationStep(f.doc,BASELINE,state,30).ok);});
 check('changing target mid-transaction fails before any override click',()=>{const f=fixture(),state={};configurationStep(f.doc,BASELINE,state,0);assert(!configurationStep(f.doc,{...BASELINE,model:'GPT-6.2 Sol'},state,10).ok);assert.equal(f.clicks.length,0);});
@@ -73,20 +73,15 @@ check('observed unified picker selects the exact explicit model, named effort an
  const f=sharedFixture();const result=run(f);assert(result.ok,result.message);
  assert.deepEqual(f.state(),{selected:'GPT-6 Luna',displayModel:'GPT-6 Luna',effort:'Medium',speed:'Standard',expanded:false,subOpen:false});
  assert.equal(f.clicks.filter(x=>x.startsWith('model:')).length,1);
- assert.equal(f.clicks.filter(x=>x.startsWith('effort:')).length,1);
+ assert.equal(f.clicks.filter(x=>x==='effort:ArrowLeft').length,1);
  assert(api.configVerified(f.doc,BASELINE));
 });
 check('Default is never accepted even if the rendered model label already equals Luna',()=>{
  const f=sharedFixture({displayModel:'GPT-6 Luna',effort:'Medium'});assert(run(f).ok);
  assert(f.clicks.includes('model:GPT-6 Luna'));
 });
-check('unmapped submenu fails without choosing unrelated option or preparing continuation',()=>{
- const f=sharedFixture({noSpeed:true});const result=run(f);assert(!result.ok);assert(f.clicks.includes('model:GPT-6 Luna'));assert(f.clicks.includes('effort:ArrowLeft'));assert(f.clicks.includes('submenu'));assert(!f.clicks.some(x=>x.startsWith('speed:')));assert(!api.configVerified(f.doc,BASELINE));
-});
+check('unified picker never opens submenus',()=>{const f=sharedFixture({speed:'Fast'});assert(run(f).ok);assert(!f.clicks.includes('submenu'));assert(!f.clicks.some(x=>x.startsWith('speed:')));assert.equal(f.state().speed,'Fast');});
 check('native slider refusal performs one bounded attempt and fails closed',()=>{
- const f=sharedFixture({effortRefuses:true});const result=run(f);assert(!result.ok);assert.equal(f.clicks.filter(x=>x.startsWith('effort:')).length,1);assert(!f.clicks.includes('submenu'));
-});
-check('explicit speed change is verified by reopening its owned submenu',()=>{
- const f=sharedFixture({speed:'Fast'}),result=run(f);assert(result.ok,result.message);assert(f.clicks.includes('speed:Standard'));assert.equal(f.state().speed,'Standard');
+ const f=sharedFixture({effortRefuses:true});const result=run(f);assert(!result.ok);assert.equal(f.clicks.filter(x=>x==='effort:ArrowLeft').length,1);assert(!f.clicks.includes('submenu'));
 });
 console.log(n+' selector regressions passed');
