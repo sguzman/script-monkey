@@ -14,7 +14,7 @@ const run={route:'chat',step:'paused',initialPending:false,policyBlocked:false,p
 composerEligible=()=>eligible;configVerified=()=>baselineVerified;
 configurationStep=(doc,target,attempt,now)=>{selectionCalls.push({...target});return {done,ok:selectOK,message:selectOK?'verified':'failed'};};
 `+runtime+`
-return {run,BASELINE,manualPolicy,tick:()=>runPolicy(run,signal,pair,now+=350),set:x=>{if('signal'in x)signal=x.signal;if('pair'in x)pair=x.pair;if('baselineVerified'in x)baselineVerified=x.baselineVerified;if('eligible'in x)eligible=x.eligible;if('confirmed'in x)confirmed=x.confirmed;if('storageOK'in x)storageOK=x.storageOK;if('selectOK'in x)selectOK=x.selectOK;if('done'in x)done=x.done;},state:()=>({debtRoute,selectionCalls,messages,pauses,confirmCalls})};
+return {run,BASELINE,manualPolicy,tick:()=>runPolicy(run,signal,pair,now+=350),set:x=>{if('signal'in x)signal=x.signal;if('pair'in x)pair=x.pair;if('baselineVerified'in x)baselineVerified=x.baselineVerified;if('eligible'in x)eligible=x.eligible;if('confirmed'in x)confirmed=x.confirmed;if('storageOK'in x)storageOK=x.storageOK;if('selectOK'in x)selectOK=x.selectOK;if('done'in x)done=x.done;if('shared'in x)sharedReceipt=x.shared?{target:BASELINE}:null;},state:()=>({debtRoute,selectionCalls,messages,pauses,confirmCalls})};
 `);
 const approved={model:'GPT-6.1 Terra',effort:'Medium',speed:'Standard'};
 let n=0;const check=(name,fn)=>{fn();n++;console.log('PASS '+name);};
@@ -34,4 +34,5 @@ check('failed restoration retains obligation and prevents subsequent continuatio
 check('explicit baseline cancels unused approval',()=>{const h=make(null);h.manualPolicy(approved,'override');h.tick();h.manualPolicy(h.BASELINE,'restore');h.tick();assert.equal(h.run.override,null);assert.equal(h.state().debtRoute,null);assert.deepEqual(h.state().selectionCalls,[approved,h.BASELINE]);});
 check('busy or nonempty composer cannot start override',()=>{const h=make(null);h.set({eligible:false});h.manualPolicy(approved,'override');assert.equal(h.run.policyJob,null);assert.equal(h.state().confirmCalls,0);});
 check('automatic baseline is applied before normal continuation',()=>{const h=make(null);h.run.initialPending=true;h.tick();h.tick();assert.deepEqual(h.state().selectionCalls,[h.BASELINE]);assert.equal(h.run.initialPending,false);});
+check('unified-picker override re-verifies baseline before applying approved tier',()=>{const h=make(null);h.set({shared:true});h.manualPolicy(approved,'override');h.tick();assert.deepEqual(h.state().selectionCalls,[h.BASELINE]);assert.equal(h.run.override.phase,'selecting');h.tick();assert.deepEqual(h.state().selectionCalls,[h.BASELINE,approved]);assert.equal(h.run.override.phase,'awaiting');});
 console.log(n+' policy regressions passed');
