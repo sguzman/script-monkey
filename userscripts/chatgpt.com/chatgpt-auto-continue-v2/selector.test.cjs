@@ -39,20 +39,54 @@ check('absent speed evidence blocks completion',()=>{const f=fixture(undefined,{
 check('unverified selection never reports ready',()=>{const f=fixture(undefined,{noChange:'model'});assert(!run(f).ok);assert.equal(f.clicks.length,1);});
 check('configuration drift during selection prevents success',()=>{const f=fixture(BASELINE),state={};assert(!configurationStep(f.doc,BASELINE,state,0).done);f.selected.model='GPT-6.2 Sol';configurationStep(f.doc,BASELINE,state,10);configurationStep(f.doc,BASELINE,state,20);assert(!configurationStep(f.doc,BASELINE,state,30).ok);});
 check('changing target mid-transaction fails before any override click',()=>{const f=fixture(),state={};configurationStep(f.doc,BASELINE,state,0);assert(!configurationStep(f.doc,{...BASELINE,model:'GPT-6.2 Sol'},state,10).ok);assert.equal(f.clicks.length,0);});
-check('observed combined trigger probes once and captures nested model labels without choosing',()=>{
- const body={},state={},clicks=[];let expanded=false;
- const node=(tag,attrs={},text='')=>({tagName:tag,textContent:text,getClientRects:()=>[{}],getAttribute:k=>attrs[k]??null,hasAttribute:k=>attrs[k]!=null,querySelectorAll:()=>[],matches:()=>false});
- const attrs={'aria-haspopup':'menu','aria-label':'Select ChatGPT model','data-composer-navigation-target':'reasoning','data-selected-reasoning-effort':'high','aria-controls':'picker'};
- const trigger=node('BUTTON',attrs);trigger.id='trigger';trigger.getAttribute=k=>k==='aria-expanded'?String(expanded):attrs[k]??null;trigger.hasAttribute=k=>trigger.getAttribute(k)!==null;trigger.dispatchEvent=()=>{expanded=true;clicks.push('open');};trigger.click=trigger.dispatchEvent;
- const item=node('DIV',{role:'menuitemradio','aria-checked':'false'},'GPT-6 Luna detail');item.querySelectorAll=()=>[node('SPAN',{},'GPT-6 Luna')];item.click=()=>clicks.push('option');
- const menu=node('DIV',{role:'menu','aria-labelledby':'trigger'});menu.querySelectorAll=sel=>sel.includes('button')?[item]:[];
- const doc={body,documentElement:{},activeElement:body,defaultView:{PointerEvent:class{}},getElementById:id=>expanded&&id==='picker'?menu:null,querySelectorAll:sel=>{
-   if([selectors.model,selectors.effort,api.SHARED_PICKER,'button[aria-haspopup]'].includes(sel))return [trigger];
-   return sel.startsWith('[role="menu"]')&&expanded?[menu]:[];
- }};
- assert.equal(configurationStep(doc,BASELINE,state,0).done,false);
- const result=configurationStep(doc,BASELINE,state,350);
- assert(result.done&&!result.ok);assert.deepEqual(clicks,['open']);
- const diag=api.diagnostic();assert(diag.roots[0].children[0].labels.includes('GPT-6 Luna'));assert.deepEqual(diag.roots[0].controlledBy,[0]);
+function sharedFixture(opts={}){
+ const body={},clicks=[];let expanded=false,subOpen=false,selected=opts.selected||'Default',displayModel=opts.displayModel||'GPT-6.2 Sol',effort=opts.effort||'High',speed=opts.speed||'Standard';
+ const doc={body,documentElement:{},activeElement:body,defaultView:{PointerEvent:class{},KeyboardEvent:class{constructor(type,init){this.key=init.key;}}}};
+ function node(tag,attrs={},text=''){return {tagName:tag,textContent:text,getClientRects:()=>[{}],getAttribute:k=>attrs[k]??null,hasAttribute:k=>attrs[k]!=null,querySelectorAll:()=>[],matches:()=>false,focus(){doc.activeElement=this;}};}
+ const trigger=node('BUTTON',{'aria-haspopup':'menu','aria-label':'Select ChatGPT model','data-composer-navigation-target':'reasoning','aria-controls':'picker'});trigger.id='trigger';
+ const oldGet=trigger.getAttribute;trigger.getAttribute=k=>k==='aria-expanded'?String(expanded):k==='data-selected-reasoning-effort'?effort.toLowerCase():oldGet(k);trigger.hasAttribute=k=>trigger.getAttribute(k)!==null;
+ trigger.querySelectorAll=()=>[node('SPAN',{},displayModel.replace('GPT-','')),node('SPAN',{},effort)];
+ trigger.dispatchEvent=()=>{expanded=true;clicks.push('open');};trigger.click=trigger.dispatchEvent;
+ const root=node('DIV',{role:'menu','aria-labelledby':'trigger'}),group=node('DIV',{role:'group'}),sub=node('DIV',{role:'menu','aria-labelledby':'subtrigger'});
+ const models=['Default','GPT-6.2 Sol','GPT-6.1 Terra','GPT-6 Luna'];
+ const modelRows=models.map(name=>{const r=node('DIV',{role:'menuitemradio'},name);r.closest=()=>group;r.getAttribute=k=>k==='aria-checked'?String(name===selected):k==='role'?'menuitemradio':null;
+   r.click=()=>{clicks.push('model:'+name);if(!opts.modelRefuses){selected=name;displayModel=name;}expanded=false;doc.activeElement=trigger;};
+   r.dispatchEvent=e=>{if(e.key==='Escape'){clicks.push('close');expanded=false;subOpen=false;doc.activeElement=trigger;}};return r;});
+ group.querySelectorAll=()=>modelRows;
+ const slider=node('SPAN',{role:'slider','aria-valuemin':'0','aria-valuemax':'4','aria-orientation':'horizontal'});
+ const sliderGet=slider.getAttribute;slider.getAttribute=k=>k==='aria-valuenow'?effort==='High'?'2':effort==='Medium'?'1':'0':sliderGet(k);
+ slider.dispatchEvent=e=>{clicks.push('effort:'+e.key);if(!opts.effortRefuses){if(e.key==='ArrowLeft')effort='Medium';if(e.key==='ArrowRight')effort='High';}if(e.key==='Escape'){expanded=false;doc.activeElement=trigger;}};
+ const subtrigger=node('DIV',{role:'menuitem','aria-haspopup':'menu','aria-controls':'speed-menu'},'');subtrigger.id='subtrigger';
+ const subGet=subtrigger.getAttribute;subtrigger.getAttribute=k=>k==='aria-expanded'?String(subOpen):subGet(k);
+ subtrigger.dispatchEvent=e=>{if(e.key==='ArrowRight'){clicks.push('submenu');subOpen=true;}if(e.key==='Escape'){expanded=false;doc.activeElement=trigger;}};
+ const speedRows=(opts.noSpeed?['Other models']:['Standard','Fast','Ultrafast']).map(name=>{const r=node('DIV',{role:'menuitemradio'},name);
+   r.getAttribute=k=>k==='aria-checked'?String(name===speed):k==='role'?'menuitemradio':null;r.click=()=>{clicks.push('speed:'+name);speed=name;subOpen=false;doc.activeElement=subtrigger;};
+   r.dispatchEvent=e=>{if(e.key==='Escape'){clicks.push('close submenu');subOpen=false;doc.activeElement=subtrigger;}};return r;});
+ sub.querySelectorAll=sel=>sel.includes('menuitemradio')||sel.includes('button')?speedRows:[];sub.contains=e=>speedRows.includes(e);
+ root.querySelectorAll=sel=>sel==='[role="slider"]'?[slider]:sel.includes('aria-haspopup')?[subtrigger]:sel.includes('button')?[group,...modelRows,slider,subtrigger]:sel.includes('menuitemradio')?modelRows:[];
+ root.contains=e=>[...modelRows,slider,subtrigger,group].includes(e);
+ doc.getElementById=id=>id==='picker'&&expanded?root:id==='speed-menu'&&subOpen?sub:null;
+ doc.querySelectorAll=sel=>[selectors.model,selectors.effort,api.SHARED_PICKER,'button[aria-haspopup]'].includes(sel)?[trigger]:sel.startsWith('[role="menu"]')?(expanded?[root,...(subOpen?[sub]:[])]:[]):[];
+ return {doc,clicks,state:()=>({selected,displayModel,effort,speed,expanded,subOpen})};
+}
+check('observed unified picker selects the exact explicit model, named effort and verified speed',()=>{
+ const f=sharedFixture();const result=run(f);assert(result.ok,result.message);
+ assert.deepEqual(f.state(),{selected:'GPT-6 Luna',displayModel:'GPT-6 Luna',effort:'Medium',speed:'Standard',expanded:false,subOpen:false});
+ assert.equal(f.clicks.filter(x=>x.startsWith('model:')).length,1);
+ assert.equal(f.clicks.filter(x=>x.startsWith('effort:')).length,1);
+ assert(api.configVerified(f.doc,BASELINE));
+});
+check('Default is never accepted even if the rendered model label already equals Luna',()=>{
+ const f=sharedFixture({displayModel:'GPT-6 Luna',effort:'Medium'});assert(run(f).ok);
+ assert(f.clicks.includes('model:GPT-6 Luna'));
+});
+check('unmapped submenu fails without choosing unrelated option or preparing continuation',()=>{
+ const f=sharedFixture({noSpeed:true});const result=run(f);assert(!result.ok);assert(f.clicks.includes('model:GPT-6 Luna'));assert(f.clicks.includes('effort:ArrowLeft'));assert(f.clicks.includes('submenu'));assert(!f.clicks.some(x=>x.startsWith('speed:')));assert(!api.configVerified(f.doc,BASELINE));
+});
+check('native slider refusal performs one bounded attempt and fails closed',()=>{
+ const f=sharedFixture({effortRefuses:true});const result=run(f);assert(!result.ok);assert.equal(f.clicks.filter(x=>x.startsWith('effort:')).length,1);assert(!f.clicks.includes('submenu'));
+});
+check('explicit speed change is verified by reopening its owned submenu',()=>{
+ const f=sharedFixture({speed:'Fast'}),result=run(f);assert(result.ok,result.message);assert(f.clicks.includes('speed:Standard'));assert.equal(f.state().speed,'Standard');
 });
 console.log(n+' selector regressions passed');
