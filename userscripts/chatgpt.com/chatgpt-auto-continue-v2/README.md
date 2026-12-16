@@ -1,6 +1,6 @@
-# ChatGPT Auto-Continue Usage Guard — v0.1.3 candidate
+# ChatGPT Auto-Continue Usage Guard — v0.1.4 candidate
 
-Separate replacement for the retired v0.2.15. The original archive and inert legacy URL remain untouched. This candidate is not listed in the active catalog and has passed live Luna Medium baseline selection; live override selection is pending.
+Separate replacement for the retired v0.2.15. The original archive and inert legacy URL remain untouched. This candidate is not listed in the active catalog and v0.1.3 passed live Luna Medium baseline selection, but live overrides failed with a picker opening timeout. v0.1.4 is a targeted fix awaiting live verification.
 
 ## Install for the single batched QA
 
@@ -20,11 +20,11 @@ Use the [new project prompt](PROMPT.md) as the automation portion of global inst
 
 ## Verification
 
-Node syntax check and 189 dependency-free synthetic checks passed on v0.1.3:
+Node syntax check and 193 dependency-free synthetic checks passed on v0.1.4:
 - 42 inherited status-marker and 13 reasoning-footer cases;
 - 7 inherited draft safety checks;
 - 25 armed-state regressions (including refusal of unapproved HIGH);
-- 18 model/effort selector checks;
+- 22 model/effort selector checks (including four added override-path regressions);
 - 11 one-turn approval, restoration, failure and reload checks;
 - 72 additional unified-picker transitions (all 36 start/target pairs across six allowed configurations, at two mock speed values; no submenu or speed interaction).
 
@@ -50,4 +50,4 @@ Speed is entirely user-controlled. The script never opens speed submenus, select
 
 ## Current state
 
-Baseline is live-verified; live override QA remains pending. To check selection without submitting prompts, arm after a completed turn, ensure the composer is empty, click Set baseline and await verification. For each of Luna High, Terra Medium, Terra High, Sol Medium and Sol High, select the configuration in the HUD, click Approve once and confirm, verify the native composer, then click Set baseline and await verification before the next selection. No messages need to be submitted for this selection-only QA. Finish at baseline. Automatic post-turn restoration is a separate check requiring an actual approved turn. Do not add to the active catalog until the agreed QA is complete. Design outline: [REPLACEMENT-DESIGN.md](../chatgpt-auto-continue/REPLACEMENT-DESIGN.md).
+v0.1.3 baseline is live-verified; v0.1.3 override QA failed, with Luna High timing out opening the unified picker after approval. v0.1.4 removes the separate preflight open/close cycle and verifies the baseline radio and effort in the same owned menu as the override. The override uses a focused native Enter keyboard action after the HUD confirmation; the ordinary baseline's first pointer-opening path is retained. Reopens use the focused keyboard action. A refused opening fails closed on a single bounded attempt. Root cause of the live timeout is not established; v0.1.4 is not yet live-verified. To check selection without submitting prompts, arm after a completed turn, ensure the composer is empty, click Set baseline and await verification. First test Luna High alone. If it succeeds, test Terra Medium, Terra High, Sol Medium and Sol High. For each, select the configuration in the HUD, click Approve once and confirm, verify the native composer, then click Set baseline and await verification before the next selection. No messages need to be submitted for this selection-only QA. Finish at baseline. Automatic post-turn restoration is a separate check requiring an actual approved turn. Do not add to the active catalog until the agreed QA is complete. Design outline: [REPLACEMENT-DESIGN.md](../chatgpt-auto-continue/REPLACEMENT-DESIGN.md).
