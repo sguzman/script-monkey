@@ -351,22 +351,6 @@
       ]
     },
     {
-      "id": "chatgpt-auto-continue",
-      "site": "chatgpt.com",
-      "title": "ChatGPT Auto-Continue",
-      "status": "experimental",
-      "variants": [
-        {
-          "id": "default",
-          "path": "userscripts/chatgpt.com/chatgpt-auto-continue/chatgpt-auto-continue.user.js",
-          "compatibility": {
-            "firefox": "live unverified",
-            "chromium": "unverified"
-          }
-        }
-      ]
-    },
-    {
       "id": "gemini-force-text-attachment",
       "site": "gemini.google.com",
       "title": "Gemini Force Text Attachment",
