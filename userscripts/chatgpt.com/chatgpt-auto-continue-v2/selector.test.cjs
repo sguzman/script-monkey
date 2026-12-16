@@ -26,7 +26,7 @@ function fixture(initial={model:'GPT-6.2 Sol',effort:'High',speed:'Fast'},opts={
  if(opts.otherFocus)doc.activeElement={matches:()=>false};
  return {doc,selected,clicks,opened};
 }
-function run(f,target=BASELINE){const state={};for(let now=0;now<=12000;now+=350){const r=configurationStep(f.doc,target,state,now);if(r.done)return r;}throw Error('selector did not terminate');}
+function run(f,target=BASELINE,state={}){for(let now=0;now<=12000;now+=350){const r=configurationStep(f.doc,target,state,now);if(r.done)return r;}throw Error('selector did not terminate');}
 let n=0;const check=(name,fn)=>{fn();n++;console.log('PASS '+name);};
 check('baseline from Sol High Fast selects exact allowed values',()=>{const f=fixture();assert(run(f).ok);assert.equal(f.selected.model,BASELINE.model);assert.equal(f.selected.effort,BASELINE.effort);assert.equal(f.selected.speed,'Fast');assert.deepEqual(f.clicks,[['model','GPT-6 Luna'],['effort','Medium']]);});
 check('baseline already selected never clicks',()=>{const f=fixture(BASELINE);assert(run(f).ok);assert.equal(f.clicks.length,0);});
@@ -46,7 +46,17 @@ function sharedFixture(opts={}){
  const trigger=node('BUTTON',{'aria-haspopup':'menu','aria-label':'Select ChatGPT model','data-composer-navigation-target':'reasoning','aria-controls':'picker'});trigger.id='trigger';
  const oldGet=trigger.getAttribute;trigger.getAttribute=k=>k==='aria-expanded'?String(expanded):k==='data-selected-reasoning-effort'?effort.toLowerCase():oldGet(k);trigger.hasAttribute=k=>trigger.getAttribute(k)!==null;
  trigger.querySelectorAll=()=>[node('SPAN',{},displayModel.replace('GPT-','')),node('SPAN',{},effort)];
- trigger.dispatchEvent=()=>{expanded=true;clicks.push('open');};trigger.click=trigger.dispatchEvent;
+ trigger.dispatchEvent=e=>{
+   if(e?.key==='Enter'){
+     assert.equal(doc.activeElement,trigger);
+     clicks.push('keyboard-open');
+     if(!opts.keyboardRefuses)expanded=true;
+   }else{
+     clicks.push('pointer-open');
+     if(!opts.pointerRefuses)expanded=true;
+   }
+ };
+ trigger.click=trigger.dispatchEvent;
  const root=node('DIV',{role:'menu','aria-labelledby':'trigger'}),group=node('DIV',{role:'group'}),sub=node('DIV',{role:'menu','aria-labelledby':'subtrigger'});
  const models=['Default','GPT-6.2 Sol','GPT-6.1 Terra','GPT-6 Luna'];
  const modelRows=models.map(name=>{const r=node('DIV',{role:'menuitemradio'},name);r.closest=()=>group;r.getAttribute=k=>k==='aria-checked'?String(name===selected):k==='role'?'menuitemradio':null;
@@ -84,7 +94,7 @@ check('unified picker never opens submenus',()=>{const f=sharedFixture({speed:'F
 check('native slider refusal performs one bounded attempt and fails closed',()=>{
  const f=sharedFixture({effortRefuses:true});const result=run(f);assert(!result.ok);assert.equal(f.clicks.filter(x=>x==='effort:ArrowLeft').length,1);assert(!f.clicks.includes('submenu'));
 });
-console.log(n+' selector regressions passed');
+
 
 const allowed=['GPT-6 Luna','GPT-6.1 Terra','GPT-6.2 Sol'].flatMap(model=>['Medium','High'].map(effort=>({model,effort})));
 let transitions=0;
@@ -98,3 +108,34 @@ for(const start of allowed)for(const target of allowed)for(const speed of ['Stan
  transitions++;
 }
 console.log(transitions+' unified picker switching transitions passed (all six authorized configurations, both mock speed values)');
+
+check('approved override opens by focused keyboard, verifies baseline in place, no extra preflight menu',()=>{
+ const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:BASELINE.effort,pointerRefuses:true});
+ const target={model:BASELINE.model,effort:'High'};
+ const result=run(f,target,{requireBaseline:true});assert(result.ok,result.message);
+ assert.equal(f.clicks.filter(x=>x==='keyboard-open').length,1);assert(!f.clicks.includes('pointer-open'));
+ assert.equal(f.state().effort,'High');
+});
+check('override baseline drift fails before model or effort change',()=>{
+ for(const opts of [{selected:'Default',displayModel:BASELINE.model,effort:'Medium'},{selected:BASELINE.model,displayModel:BASELINE.model,effort:'High'}]){
+   const f=sharedFixture(opts),result=run(f,{model:'GPT-6.1 Terra',effort:'High'},{requireBaseline:true});
+   assert(!result.ok);assert(!f.clicks.some(x=>x.startsWith('model:')||x.startsWith('effort:')||x==='submenu'));
+ }
+});
+check('refused keyboard opening times out once without changing model or effort',()=>{
+ const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:'Medium',keyboardRefuses:true});
+ const result=run(f,{model:'GPT-6.2 Sol',effort:'High'},{requireBaseline:true});
+ assert(!result.ok);assert.deepEqual(f.clicks,['keyboard-open']);
+});
+check('all approved override configurations select and restore in realistic shared picker sequence',()=>{
+ for(const target of allowed.filter(t=>!api.sameConfig(t,BASELINE))){
+  const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:'Medium',pointerRefuses:true});
+  assert(run(f,target,{requireBaseline:true}).ok);
+  // Ordinary baseline opening has its own native pointer path; test the restore
+  // on a fresh fixture matching the verified override configuration.
+  const restore=sharedFixture({selected:target.model,displayModel:target.model,effort:target.effort});
+  assert(run(restore,BASELINE).ok);
+  assert(!f.clicks.includes('submenu')&&!restore.clicks.includes('submenu'));
+ }
+});
+console.log(n+' selector regressions passed');
