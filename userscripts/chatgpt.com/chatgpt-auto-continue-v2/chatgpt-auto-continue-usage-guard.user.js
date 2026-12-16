@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue Usage Guard
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.1.1
+// @version      0.1.2
 // @description  Usage-guarded project continuation: verified Luna Medium Standard, explicit one-turn overrides, unsent drafts only.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -39,7 +39,7 @@ const norm=v=>String(v??'').trim().replace(/\s+/g,' ').toLowerCase();
 const aliases={
   model:{'gpt-6 luna':['gpt-6 luna','6 luna','gpt-6-luna'],'gpt-6.1 terra':['gpt-6.1 terra','6.1 terra','gpt-6.1-terra'],'gpt-6.2 sol':['gpt-6.2 sol','6.2 sol','gpt-6.2-sol']},
   effort:{medium:['medium'],high:['high']},
-  speed:{standard:['standard']}
+  speed:{standard:['standard','standard speed']}
 };
 const fieldAttrs={model:['data-selected-model','data-selected-model-slug'],effort:['data-selected-reasoning-effort','data-selected-effort'],speed:['data-selected-speed','data-selected-speed-mode']};
 const labels={model:['model','chatgpt model','select chatgpt model'],effort:['reasoning effort','thinking effort','reasoning','thinking'],speed:['speed','execution speed','model speed']};
@@ -73,7 +73,7 @@ let selectorDiagnostic=null;
 function captureSelectorDiagnostic(doc,stage){
   try{
     const attrs=['role','type','data-testid','data-state','data-composer-navigation-target','data-selected-model','data-selected-model-slug','data-selected-reasoning-effort','data-selected-effort','data-selected-speed','data-selected-speed-mode','aria-expanded','aria-haspopup','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext','aria-checked','aria-selected','aria-pressed','aria-current','aria-orientation'];
-    const safe=v=>/^(?:gpt[- ]6(?:\.[12])?[- ](?:luna|terra|sol|astra)|6(?:\.[12])? (?:luna|terra|sol|astra)|default|medium|high|low|light|instant|extra high|max|standard|fast|ultrafast|select chatgpt model|model|models|more models|other models|all models|legacy models|model settings|reasoning|thinking|reasoning effort|thinking effort|speed|execution speed|[0-9]+(?:\.[0-9]+)?)$/i.test(String(v??'').trim())?String(v).trim():null;
+    const safe=v=>/^(?:gpt[- ]6(?:\.[12])?[- ](?:luna|terra|sol|astra)|6(?:\.[12])? (?:luna|terra|sol|astra)|default|medium|high|low|light|instant|extra high|max|standard|standard speed|fast|fast mode|ultrafast|mode|more|legacy|configure|configuration|settings|select chatgpt model|model|models|more models|other models|all models|legacy models|model settings|reasoning|thinking|reasoning effort|thinking effort|speed|execution speed|[0-9]+(?:\.[0-9]+)?)$/i.test(String(v??'').trim())?String(v).trim():null;
     const describe=e=>{
       const out={tag:e.tagName.toLowerCase()};
       for(const k of attrs){const v=e.getAttribute(k);if(v!==null&&/^[a-z0-9_. -]{1,100}$/i.test(v))out[k]=v;}
@@ -91,37 +91,164 @@ function captureSelectorDiagnostic(doc,stage){
       labelledBy:nodes.map((n,i)=>n.id&&(e.getAttribute('aria-labelledby')||'').split(/\s+/).includes(n.id)?i:null).filter(i=>i!==null),
       children:Array.from(e.querySelectorAll('button,[role],input,label')).filter(visible).slice(0,60).map(describe)
     }));
-    selectorDiagnostic={version:'0.1.1',stage,controls,roots};
+    selectorDiagnostic={version:'0.1.2',stage,controls,roots};
   }catch{}
 }
-// This exact shared trigger was observed in the signed-in user's v0.1.0
-// diagnostic. Its closed state exposes effort, but NOT model or speed.
-// Open it once for structural evidence only; never select an option on
-// this unmapped layout, even if a label appears to match.
-function sharedPickerProbe(doc,state,now,fail){
-  const matches=Array.from(doc.querySelectorAll(SHARED_PICKER)).filter(visible);
-  if(matches.length!==1)return fail('model control missing or ambiguous.');
-  const control=matches[0];
-  const menus=()=>Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"],[role="dialog"]')).filter(visible);
-  if(state.stage&&state.control!==control)return fail('Unified picker trigger changed.');
-  if(control.getAttribute('aria-expanded')==='true'&&menus().length){
-    return fail('Unified picker captured; model and speed mapping not verified.');
-  }
-  if(state.stage==='probe-shared-opening'){
-    if(now>=state.deadline)return fail('Unified picker did not expose a visible menu.');
-    return {done:false,message:'Capturing unified picker structure (no selections)…'};
-  }
-  if(state.stage||menus().length||!allowedFocus(doc,control,state.focusReturn))return fail('Another menu or control is active.');
-  state.stage='probe-shared-opening';state.control=control;state.deadline=now+3000;
+// Unified picker, observed in the live v0.1.1 capture. The model radio
+// check is authoritative; the closed label alone can be the Default mode.
+function exactFieldLabel(field,e,target){
+  const values=[e.getAttribute('aria-label'),e.getAttribute('title'),e.getAttribute('data-value'),e.textContent,
+    ...Array.from(e.querySelectorAll?.('span,div,label,strong')||[]).slice(0,100).map(n=>n.textContent)];
+  return values.some(v=>fieldMatch(field,v,target));
+}
+function sharedTriggerModel(control,target){
+  return exactFieldLabel('model',control,target)&&ALLOWED_MODELS.filter(m=>exactFieldLabel('model',control,m)).length===1;
+}
+function pickerMenus(doc){return Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"]')).filter(visible);}
+function ownedPickerMenus(doc,control){
+  const id=control.getAttribute('aria-controls'),linked=id?doc.getElementById(id):null;
+  return pickerMenus(doc).filter(m=>m===linked||!!control.id&&(m.getAttribute('aria-labelledby')||'').split(/\s+/).includes(control.id));
+}
+function openPicker(doc,control){
   if(typeof doc.defaultView?.PointerEvent==='function'&&control.hasAttribute('aria-expanded')){
     control.dispatchEvent(new doc.defaultView.PointerEvent('pointerdown',{bubbles:true,cancelable:true,button:0,buttons:1,pointerType:'mouse',isPrimary:true,ctrlKey:false}));
   }else control.click();
-  return {done:false,message:'Opening observed unified picker for a read-only diagnostic…'};
+}
+function sendPickerKey(doc,node,key){
+  if(typeof doc.defaultView?.KeyboardEvent!=='function'||!node?.focus||!node?.dispatchEvent)return false;
+  node.focus({preventScroll:true});
+  if(doc.activeElement!==node)return false;
+  node.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));
+  return true;
+}
+let sharedReceipt=null;
+function sharedVerified(doc,target){
+  const controls=Array.from(doc.querySelectorAll(SHARED_PICKER)).filter(visible);
+  const control=controls[0];
+  return controls.length===1&&sharedReceipt?.control===control&&sameConfig(sharedReceipt.target,target)&&
+    control.getAttribute('aria-expanded')==='false'&&sharedTriggerModel(control,target.model)&&readField('effort',control,target.effort)&&!pickerMenus(doc).length;
+}
+function sharedPickerStep(doc,target,state,now,fail){
+  const matches=Array.from(doc.querySelectorAll(SHARED_PICKER)).filter(visible);
+  if(matches.length!==1)return fail('Unified model control missing or ambiguous.');
+  const control=matches[0],expanded=control.getAttribute('aria-expanded')==='true';
+  const u=state.unified??(state.unified={stage:'initial',opens:0,modelClicked:false,effortClicked:false,subOpens:0,speedClicked:false,closeCount:0});
+  if(u.stage==='initial')sharedReceipt=null;
+  const wait=(message,stage)=>{u.stage=stage;u.deadline=now+3000;return {done:false,message};};
+  const waiting=message=>now>=u.deadline?fail(message+' (timed out).'):{done:false,message};
+  if(u.stage==='closing'){
+    if(!expanded&&!pickerMenus(doc).length){
+      if(!sharedTriggerModel(control,target.model)||!readField('effort',control,target.effort)||!u.standardVerified||!u.modelVerified)return fail('Closed picker did not verify the selected configuration.');
+      sharedReceipt={control,target:{...target}};
+      return {done:true,ok:true,message:target.model+' / '+target.effort+' / Standard verified.',focusReturn:doc.activeElement===control?control:null};
+    }
+    if(now>=u.deadline)return fail('Verified picker did not close.');
+    const roots=ownedPickerMenus(doc,control);
+    if(roots.length!==1)return {done:false,message:'Waiting for picker to close…'};
+    const root=roots[0],subs=pickerMenus(doc).filter(m=>m!==root);
+    if(subs.length>1)return fail('Unexpected menu during picker closure.');
+    if(subs.length&&u.closeCount===1)return {done:false,message:'Waiting for verified submenu to close…'};
+    if(u.closeCount>=2)return {done:false,message:'Waiting for verified picker to close…'};
+    const menu=subs[0]||root,active=doc.activeElement;
+    const keyTarget=menu.contains(active)?active:Array.from(menu.querySelectorAll('[role="menuitemradio"],[role="menuitem"]')).filter(visible)[0];
+    if(!keyTarget||!sendPickerKey(doc,keyTarget,'Escape'))return fail('Could not close the verified native picker.');
+    u.closeCount++;return {done:false,message:'Closing verified picker…'};
+  }
+  if(!expanded){
+    if(u.stage==='opening')return waiting('Waiting for unified picker');
+    if(u.stage==='effort-verifying'&&!readField('effort',control,target.effort))return waiting('Waiting for verified reasoning adjustment');
+    if(u.stage==='model-verifying'&&!sharedTriggerModel(control,target.model))return waiting('Waiting for verified model label');
+    if(!['initial','model-verifying','effort-verifying','speed-verifying'].includes(u.stage))return fail('Unified picker closed unexpectedly.');
+    if(pickerMenus(doc).length||!allowedFocus(doc,control,state.focusReturn)&&doc.activeElement!==u.lastAction)return fail('Another menu or control is active.');
+    if(u.opens>=4)return fail('Unified picker reopen limit reached.');
+    u.opens++;u.control=control;u.subOpens=0;
+    openPicker(doc,control);
+    return wait('Opening unified model picker…','opening');
+  }
+  if(u.control&&u.control!==control&&u.stage!=='model-verifying')return fail('Unified picker trigger changed.');
+  if(!u.control)u.control=control;
+  const roots=ownedPickerMenus(doc,control);
+  if(roots.length!==1){
+    if(u.stage==='opening')return waiting('Waiting for owned unified menu');
+    return fail('Unified menu ownership not verified.');
+  }
+  const root=roots[0],rows=Array.from(root.querySelectorAll('[role="menuitemradio"]')).filter(visible);
+  const modelRows=rows.filter(e=>exactFieldLabel('model',e,target.model));
+  if(modelRows.length!==1)return fail('Explicit model radio option missing or ambiguous: '+target.model+'.');
+  const modelRow=modelRows[0];
+  // The observed menu has one model radio group, including Default. Never
+  // treat the trigger's rendered model name as proof of fixed selection.
+  const group=modelRow.closest?.('[role="group"]')||root;
+  const radios=Array.from(group.querySelectorAll('[role="menuitemradio"]')).filter(visible);
+  const checked=radios.filter(e=>e.getAttribute('aria-checked')==='true');
+  const fixed=checked.length===1&&checked[0]===modelRow;
+  if(!fixed){
+    if(u.modelClicked)return waiting('Waiting for explicit model radio confirmation');
+    if(checked.length!==1||modelRow.getAttribute('aria-checked')!=='false'||pickerMenus(doc).length!==1)return fail('Model radio selection state ambiguous.');
+    u.modelClicked=true;u.lastAction=modelRow;modelRow.click();
+    return wait('Selecting explicit '+target.model+'…','model-verifying');
+  }
+  u.modelVerified=true;u.control=control;
+  const effort=norm(control.getAttribute('data-selected-reasoning-effort'));
+  if(!readField('effort',control,target.effort)){
+    if(u.effortClicked)return waiting('Waiting for exact reasoning confirmation');
+    // Use a SINGLE adjacent key based on the observed effort name, never
+    // a global position or assumed slider range. Exact attribute readback
+    // is required before any further configuration action.
+    const direction=target.effort==='Medium'&&effort==='high'?'ArrowLeft':
+      target.effort==='Medium'&&['low','light'].includes(effort)?'ArrowRight':
+      target.effort==='High'&&effort==='medium'?'ArrowRight':null;
+    const sliders=Array.from(root.querySelectorAll('[role="slider"]')).filter(visible);
+    if(!direction||sliders.length!==1||pickerMenus(doc).length!==1)return fail('Reasoning adjustment needs an exact adjacent slider mapping.');
+    const slider=sliders[0],lo=Number(slider.getAttribute('aria-valuemin')),hi=Number(slider.getAttribute('aria-valuemax')),v=Number(slider.getAttribute('aria-valuenow'));
+    if(slider.getAttribute('aria-orientation')!=='horizontal'||['aria-valuemin','aria-valuemax','aria-valuenow'].some(k=>slider.getAttribute(k)===null)||![lo,hi,v].every(Number.isInteger)||lo>=hi||v<lo||v>hi||(direction==='ArrowLeft'&&v===lo)||(direction==='ArrowRight'&&v===hi))return fail('Native reasoning slider evidence is invalid.');
+    u.effortClicked=true;u.lastAction=slider;
+    if(!sendPickerKey(doc,slider,direction))return fail('Reasoning slider focus or keyboard event unavailable.');
+    return wait('Verifying exact '+target.effort+' reasoning…','effort-verifying');
+  }
+  // Speed must be explicit. A speed-less picker is not evidence of Standard.
+  if(fieldAttrs.speed.some(k=>control.hasAttribute(k))&&readField('speed',control,'Standard'))u.standardVerified=true;
+  if(!u.standardVerified){
+    const all=pickerMenus(doc),subs=all.filter(m=>m!==root);
+    if(subs.length>1)return fail('Unexpected menus while inspecting speed.');
+    let scope=root;
+    if(subs.length){
+      const subTriggers=Array.from(root.querySelectorAll('[role="menuitem"][aria-haspopup="menu"]')).filter(visible).filter(e=>e.getAttribute('aria-expanded')==='true');
+      if(subTriggers.length!==1||!ownedPickerMenus(doc,subTriggers[0]).includes(subs[0]))return fail('Speed submenu ownership not verified.');
+      scope=subs[0];
+    }
+    const speedRows=Array.from(scope.querySelectorAll('[role="menuitemradio"],[role="option"]')).filter(visible);
+    const standard=speedRows.filter(e=>exactFieldLabel('speed',e,'Standard'));
+    if(standard.length===1){
+      const option=standard[0],selected=option.getAttribute('aria-checked')==='true'||option.getAttribute('aria-selected')==='true';
+      if(selected)u.standardVerified=true;
+      else{
+        if(u.speedClicked)return waiting('Waiting for Standard speed confirmation');
+        if(option.getAttribute('aria-checked')!=='false'&&option.getAttribute('aria-selected')!=='false')return fail('Standard speed option has no selectable state.');
+        u.speedClicked=true;u.lastAction=option;option.click();
+        return wait('Verifying explicit Standard speed…','speed-verifying');
+      }
+    }else if(standard.length>1)return fail('Standard speed option ambiguous.');
+    else if(subs.length)return fail('Unified submenu captured; Standard speed is not exposed.');
+    else{
+      const subTriggers=Array.from(root.querySelectorAll('[role="menuitem"][aria-haspopup="menu"]')).filter(visible);
+      if(subTriggers.length!==1)return fail('Model and effort verified; no unique native speed inspection submenu.');
+      if(u.stage==='submenu-opening')return waiting('Waiting for owned submenu');
+      if(u.subOpens>=2)return fail('Model and effort verified; Standard speed not confirmed.');
+      u.subOpens++;u.lastAction=subTriggers[0];
+      // This is navigation into a submenu, not option selection.
+      if(!sendPickerKey(doc,subTriggers[0],'ArrowRight'))return fail('Could not inspect the unique native submenu.');
+      return wait('Inspecting native submenu for explicit Standard speed…','submenu-opening');
+    }
+  }
+  if(!u.standardVerified)return fail('Standard speed not verified.');
+  u.stage='closing';u.deadline=now+3000;u.closeCount=0;
+  return {done:false,message:'Model, reasoning and Standard speed verified; closing picker…'};
 }
 function configVerified(doc,target){
-  try{return validConfig(target)&&['model','effort','speed'].every(field=>{
+  try{return validConfig(target)&&(sharedVerified(doc,target)||['model','effort','speed'].every(field=>{
     const controls=findField(doc,field);return controls.length===1&&controls[0].getAttribute('aria-expanded')!=='true'&&readField(field,controls[0],target[field]);
-  })&&!Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"]')).some(visible);}catch{return false;}
+  })&&!Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"]')).some(visible));}catch{return false;}
 }
 // A bounded, one-action-at-a-time adapter. No keyboard slider guessing,
 // fallback to Default, unscoped clicks or inferred speed.
@@ -135,7 +262,7 @@ function configurationStep(doc,target,state,now){
     if(state.index===undefined)state.index=0;
     if(state.index===fields.length)return configVerified(doc,target)?{done:true,ok:true,message:target.model+' / '+target.effort+' / Standard verified.',focusReturn:state.focusReturn}:fail('Final configuration not verified.');
     const field=fields[state.index],value=target[field],controls=findField(doc,field);
-    if(field==='model'&&controls.length===0)return sharedPickerProbe(doc,state,now,fail);
+    if(field==='model'&&(controls.length===0||state.unified))return sharedPickerStep(doc,target,state,now,fail);
     if(controls.length!==1)return fail(field+' control missing or ambiguous.');
     const control=controls[0],selected=readField(field,control,value),expanded=control.getAttribute('aria-expanded')==='true';
     const menus=()=>Array.from(doc.querySelectorAll('[role="menu"],[role="listbox"]')).filter(visible);
@@ -264,7 +391,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v2';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.1</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Medium · Standard</small><button id="baseline">Set baseline</button><label for="override">One-turn override</label><select id="override" style="max-width:100%"><option value="GPT-6 Luna|High">Luna · High</option><option value="GPT-6.1 Terra|Medium">Terra · Medium</option><option value="GPT-6.1 Terra|High">Terra · High</option><option value="GPT-6.2 Sol|Medium">Sol · Medium (one-time)</option><option value="GPT-6.2 Sol|High">Sol · High (one-time)</option></select> <button id="approve">Approve once</button></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.2</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Medium · Standard</small><button id="baseline">Set baseline</button><label for="override">One-turn override</label><select id="override" style="max-width:100%"><option value="GPT-6 Luna|High">Luna · High</option><option value="GPT-6.1 Terra|Medium">Terra · Medium</option><option value="GPT-6.1 Terra|High">Terra · High</option><option value="GPT-6.2 Sol|Medium">Sol · Medium (one-time)</option><option value="GPT-6.2 Sol|High">Sol · High (one-time)</option></select> <button id="approve">Approve once</button></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -404,7 +531,7 @@ function signalState(phase, confidence, reason, title) {
     let tail=[];
     const t=turns();
     const result=marker(t.assistant,details=>{tail=details;});
-    return JSON.stringify({version:'0.1.1',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
+    return JSON.stringify({version:'0.1.2',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
   };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);
@@ -640,7 +767,7 @@ function signalState(phase, confidence, reason, title) {
   }
   function startConfig(r,target,kind,t,userInitiated=false){
     if(!validConfig(target))return false;
-    r.policyJob={target:{...target},kind,uid:t.uid,aid:t.aid,attempt:userInitiated?{focusReturn:host}:{}};
+    r.policyJob={target:{...target},kind,preflight:kind==='override'&&!!sharedReceipt,uid:t.uid,aid:t.aid,attempt:userInitiated?{focusReturn:host}:{}};
     r.policyBlocked=false;
     return true;
   }
@@ -665,10 +792,11 @@ function signalState(phase, confidence, reason, title) {
       }
       if(!safeSelectionPhase(s))return true;
       if(!composerEligible(document)){blockPolicy(r,'Composer is unavailable, busy or contains a draft/attachment.');return true;}
-      const result=configurationStep(document,job.target,job.attempt,now);
+      const result=configurationStep(document,job.preflight?BASELINE:job.target,job.attempt,now);
       if(!result.done){render(result.message);return true;}
-      r.policyJob=null;
       if(!result.ok){blockPolicy(r,result.message);return true;}
+      if(job.preflight){job.preflight=false;job.attempt={focusReturn:result.focusReturn};render('Baseline reverified; applying explicitly approved one-turn override.');return true;}
+      r.policyJob=null;
       r.initialPending=false;
       if(job.kind==='override'){
         if(!r.override||!sameConfig(r.override.target,job.target)){blockPolicy(r,'Approval expired during selection.');return true;}
