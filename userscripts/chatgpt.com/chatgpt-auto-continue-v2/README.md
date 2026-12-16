@@ -1,4 +1,4 @@
-# ChatGPT Auto-Continue Usage Guard — v0.1.2 candidate
+# ChatGPT Auto-Continue Usage Guard — v0.1.3 candidate
 
 Separate replacement for the retired v0.2.15. The original archive and inert legacy URL remain untouched. This candidate is not listed in the active catalog and has **not** passed live Plus-picker QA.
 
@@ -10,12 +10,12 @@ Use the [new project prompt](PROMPT.md) as the automation portion of global inst
 
 ## Policy and controls
 
-- Arm an existing conversation. In a reliable idle, historical-finished, or finished state, the script automatically verifies/selects **GPT-6 Luna / Medium / Standard** before the next continuation; if arming during generation, it waits until the response finishes. All choices and verification are independent.
-- The only alternate configurations are Luna High, Terra Medium/High, Sol Medium/High, all Standard. From a verified baseline, choose an exact configuration in the HUD and click **Approve once**; confirm the exact one-turn authorization. No assistant marker grants this authorization.
-- After verified override selection manually send the next task (or literal `continue`). The first observed new user turn consumes the approval. Restore Luna Medium Standard after that turn finishes, including terminal-status replies, before preparing any further continuation. A session-storage restoration obligation survives reload; approval itself does not. Explicit Stop/Kill suspends every action, including pending restoration; re-arm the original conversation to restore. The script cannot prevent manual sends elsewhere, tab closure, or platform-side changes.
+- Arm an existing conversation. In a reliable idle, historical-finished, or finished state, the script automatically verifies/selects **GPT-6 Luna / Medium** before the next continuation; if arming during generation, it waits until the response finishes. Only model and reasoning are selected and verified.
+- The only alternate configurations are Luna High, Terra Medium/High, Sol Medium/High, speed unchanged. From a verified baseline, choose an exact configuration in the HUD and click **Approve once**; confirm the exact one-turn authorization. No assistant marker grants this authorization.
+- After verified override selection manually send the next task (or literal `continue`). The first observed new user turn consumes the approval. Restore Luna Medium after that turn finishes, including terminal-status replies, before preparing any further continuation. A session-storage restoration obligation survives reload; approval itself does not. Explicit Stop/Kill suspends every action, including pending restoration; re-arm the original conversation to restore. The script cannot prevent manual sends elsewhere, tab closure, or platform-side changes.
 - A HIGH marker with CONTINUE or WAITING pauses and requests human approval; HIGH on INPUT_REQUIRED is just advice. MEDIUM and KEEP both use the baseline for normal automated iteration; KEEP never preserves an expired override. Sol is explicitly one-time, not an automatic fallback.
 - Normal continuation keeps the existing validated marker grammar, adaptive waits, persistent arming, conversation Web Lock, notifications, and **unsent** draft preparation. The script never submits a prompt.
-- No selector action while generation or unreliable Signals state is observed. No speculative slider index, Default mode, faster speed, unrelated click, repeated automatic selection retries, or substitution if a control/option is absent. Every selection must be read back from exact native control state; explicit Standard evidence is required. Existing draft/attachments and nonempty/busy composers are preserved.
+- No selector action while generation or unreliable Signals state is observed. No speculative slider index, Default mode, faster speed, unrelated click, repeated automatic selection retries, or substitution if a control/option is absent. Every selection must be read back from exact native control state; speed is never inspected or changed. Existing draft/attachments and nonempty/busy composers are preserved.
 - **Set baseline** is an explicit recovery/cancel action. On an unsuccessful selection, the HUD pauses and asks for a diagnostic rather than continuing.
 
 ## Verification
@@ -24,7 +24,7 @@ Node syntax check and 117 dependency-free synthetic checks passed:
 - 42 inherited status-marker and 13 reasoning-footer cases;
 - 7 inherited draft safety checks;
 - 25 armed-state regressions (including refusal of unapproved HIGH);
-- 19 model/effort/speed selector checks;
+- 18 model/effort selector checks;
 - 11 one-turn approval, restoration, failure and reload checks.
 
 Run `node --check chatgpt-auto-continue-usage-guard.user.js`, then `node marker.test.cjs`, `node armed-state.test.cjs`, `node selector.test.cjs`, `node policy.test.cjs`.
@@ -39,9 +39,13 @@ The v0.1.1 expanded capture confirms the root menu is both controlled and labell
 
 ## v0.1.2 implementation
 
-The unified adapter selects the exact explicit model radio, verifies its checked state (reopening if necessary), and adjusts reasoning with a single adjacent key based on the explicit selected effort, not an assumed slider position. It requires exact effort readback. It seeks explicit Standard speed evidence and, if necessary, opens the unique owned submenu for inspection without choosing unrelated options. If Standard is exposed as a selectable radio/option, it selects and verifies Standard; otherwise it pauses. No inference from an absent speed control. Verified picker closure and closed model/effort readback are required before any draft. Before an explicitly approved one-turn override on the unified picker, re-verify the baseline using the full transaction.
+The unified adapter selects the exact explicit model radio and verifies its checked state, then adjusts reasoning using the selected effort label and verifies readback. v0.1.3 removes speed selection, speed verification, and speed submenu navigation. Speed remains entirely under user control. Before an approved override, the baseline is reverified.
 
-**Live test:** update, reload, and click Arm after the current response completes (if already armed and paused, click Set baseline). No message is needed. Check whether the HUD reports Luna Medium Standard verified. If it pauses, send the retained **Copy model/effort/speed diagnostic**. This will reveal exactly what happened, including any expanded submenu. Do not use a higher model just to test.
+**Live test:** update, reload, and click Arm after the current response completes (if already armed and paused, click Set baseline). No message is needed. Check whether the HUD reports Luna Medium verified. If it pauses, send the retained **Copy model/effort/speed diagnostic**. This will reveal exactly what happened, including any expanded submenu. Do not use a higher model just to test.
+
+## v0.1.3 speed policy
+
+Speed is entirely user-controlled. The script never opens speed submenus, selects speed options, or checks speed as a condition of continuation. Set Normal manually in ChatGPT. Model selection may affect platform defaults; the script cannot guarantee or verify speed. Live model and reasoning switching has been observed by the user; the revised no-speed flow still needs one live confirmation.
 
 ## Current state
 
