@@ -1,6 +1,6 @@
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
 const src=fs.readFileSync(path.join(__dirname,'chatgpt-auto-continue-usage-guard.user.js'),'utf8');
-const api=new Function(src.slice(src.indexOf('const BASELINE='),src.indexOf('function formatCountdown('))+';return {BASELINE,validConfig,sameConfig,configurationStep,configVerified,selectors,fieldAttrs,SHARED_PICKER,diagnostic:()=>selectorDiagnostic};')();
+const api=new Function(src.slice(src.indexOf('const BASELINE='),src.indexOf('function formatCountdown('))+';return {BASELINE,validConfig,sameConfig,configurationStep,configVerified,selectorComposerReady,selectors,fieldAttrs,SHARED_PICKER,diagnostic:()=>selectorDiagnostic};')();
 const {BASELINE,configurationStep,selectors,fieldAttrs}=api;
 function fixture(initial={model:'GPT-6.2 Sol',effort:'High',speed:'Fast'},opts={}){
  const selected={...initial},clicks=[],opened=[],controls={},menus={},body={};let open=null;
@@ -184,5 +184,19 @@ check('selection drift while awaiting manual closure blocks authorization',()=>{
  for(let now=0;now<=5000;now+=350){assert(!configurationStep(f.doc,target,state,now).done);}
  f.changeModel('GPT-6.2 Sol');
  const result=configurationStep(f.doc,target,state,6000);assert(result.done&&!result.ok);assert(!api.configVerified(f.doc,target));
+});
+function composerFixture({text='',attached=false,busy=false,ambiguous=false,formBusy=false}={}){
+ const form={querySelector:selector=>selector.includes('upload-progress')&&busy?{}:null,getAttribute:k=>k==='aria-busy'&&formBusy?'true':null};
+ const editor={textContent:text,isContentEditable:true,getClientRects:()=>[{}],closest:()=>form,querySelector:()=>attached?{}:null};
+ return {querySelectorAll:()=>ambiguous?[editor,editor]:[editor]};
+}
+check('model selection accepts existing draft text and completed attachments',()=>{
+ assert(api.selectorComposerReady(composerFixture({text:'do not overwrite',attached:true})));
+});
+check('model selection waits for a genuinely busy or ambiguous composer',()=>{
+ assert(!api.selectorComposerReady(composerFixture({busy:true})));
+ assert(!api.selectorComposerReady(composerFixture({formBusy:true})));
+ assert(!api.selectorComposerReady(composerFixture({ambiguous:true})));
+ assert(!api.selectorComposerReady({querySelectorAll:()=>[]}));
 });
 console.log(n+' selector regressions passed');
