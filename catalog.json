@@ -4,6 +4,34 @@
   "scope": "Canonical cross-browser userscript inventory. Existing install URLs are preserved; rebuilt variants are independent. Compatibility denotes evidence, not browser exclusivity.",
   "scripts": [
     {
+      "id": "chatgpt-auto-continue-usage-guard",
+      "site": "chatgpt.com",
+      "title": "ChatGPT Auto-Continue Usage Guard",
+      "summary": "Prepare unsent continuation drafts with a verified Luna Medium baseline and explicit one-turn model/effort overrides, restoring baseline after completion.",
+      "hosts": [
+        "chatgpt.com",
+        "www.chatgpt.com"
+      ],
+      "source": "https://github.com/sguzman/script-monkey/blob/main/userscripts/chatgpt.com/chatgpt-auto-continue-v2/chatgpt-auto-continue-usage-guard.user.js",
+      "status": "rebuilt",
+      "allowedGrants": [
+        "GM_getValue",
+        "GM_setValue",
+        "GM_notification",
+        "GM_registerMenuCommand"
+      ],
+      "variants": [
+        {
+          "id": "default",
+          "path": "userscripts/chatgpt.com/chatgpt-auto-continue-v2/chatgpt-auto-continue-usage-guard.user.js",
+          "compatibility": {
+            "firefox": "live user QA: six approved model/effort configurations and automatic baseline restoration (v0.1.6)",
+            "chromium": "unverified"
+          }
+        }
+      ]
+    },
+    {
       "id": "chatgpt-copy-entire-chat",
       "site": "chatgpt.com",
       "title": "ChatGPT Copy Entire Chat",
