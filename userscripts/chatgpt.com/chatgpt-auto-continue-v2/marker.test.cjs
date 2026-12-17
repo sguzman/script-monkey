@@ -26,6 +26,29 @@ return [
 ];`)();
 for(const [actual,status,effort,milestone] of footer){assert.equal(actual.status,status);assert.equal(actual.reasoning??null,effort);assert.equal(actual.milestone,milestone);}
 console.log(footer.length+' reasoning footer regressions passed');
+
+const configurationFooters=new Function(parser+`
+const getComputedStyle=()=>({display:'block',visibility:'visible'});
+function e(tag,...children){return {nodeType:1,tagName:tag.toUpperCase(),childNodes:children.map(c=>typeof c==='string'?{nodeType:3,nodeValue:c}:c),shadowRoot:null,matches:s=>s.split(',').includes(tag),hasAttribute:()=>false,getAttribute:()=>null,querySelector:()=>null};}
+const p=t=>e('p',t), r=(...nodes)=>marker(e('div',...nodes));
+const base={model:'GPT-6 Luna',effort:'Medium'},terra={model:'GPT-6.1 Terra',effort:'Medium'};
+return [
+ ...ALLOWED_MODELS.flatMap(model=>['Medium','High'].map(effort=>[r(p('[[CONFIG: '+model+' / '+effort+']]'),p('[[CONTINUE]]')),{model,effort},'CONTINUE'])),
+ [r(p('[[CONFIG: GPT-6.1 Terra / Medium]]'),p('[[MILESTONE]]'),p('[[WAITING: 5m]]')),terra,'WAITING'],
+ [r(p('[[CONTINUE]]')),base,'CONTINUE'],
+ [r(p('[[REASONING: HIGH]]'),p('[[CONTINUE]]')),base,'CONTINUE'],
+ ...['GPT-6 Terra / Medium','GPT-6.3 Astra / High','GPT-6.1 Terra / Max','Terra / High','GPT-6.2 Sol High','GPT-6.2 Sol / High / Fast'].map(x=>[r(p('[[CONFIG: '+x+']]'),p('[[CONTINUE]]')),base,'CONTINUE']),
+ [r(p('[[CONFIG: GPT-6 Luna / Medium]]'),p('[[CONFIG: GPT-6.2 Sol / High]]'),p('[[CONTINUE]]')),base,'CONTINUE'],
+ [r(p('[[CONFIG: GPT-6.2 Sol / High]]'),p('ordinary prose'),p('[[CONTINUE]]')),base,'CONTINUE'],
+ [r(p('[[REASONING: HIGH]]'),p('[[CONFIG: GPT-6.2 Sol / High]]'),p('[[CONTINUE]]')),base,'CONTINUE'],
+ [r(e('pre',p('[[CONFIG: GPT-6.2 Sol / High]]')),p('[[CONTINUE]]')),base,'CONTINUE'],
+ [r(p('[[CONFIG: GPT-6.1 Terra / Medium]]'),p('[[QA_REQUIRED]]')),terra,'QA_REQUIRED'],
+ [r(p('[[CONTINUE]]'),p('[[CONFIG: GPT-6.2 Sol / High]]')),base,null]
+].map(([m,expected,status])=>({actual:nextConfiguration(m),expected,actualStatus:m.status,status}));
+`)();
+for(const item of configurationFooters){assert.deepEqual(item.actual,item.expected);assert.equal(item.actualStatus,item.status);}
+console.log(configurationFooters.length+' exact configuration footer regressions passed');
+
 const draft=new Function(source.slice(source.indexOf('  function prepareDraft('),source.indexOf('  // Arming is user intent'))+';return prepareDraft;')();
 function draftFixture({focused='trigger',existing=false,attachment=false,busy=false,focusWorks=true}={}){
  const body={},trigger={},other={},form={querySelector:()=>attachment||busy?{}:null,querySelectorAll:()=>[]};
