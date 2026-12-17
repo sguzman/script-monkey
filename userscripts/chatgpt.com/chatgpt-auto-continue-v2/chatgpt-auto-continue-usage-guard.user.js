@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue Usage Guard
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.1.5
+// @version      0.1.6
 // @description  Usage-guarded project continuation: verified Luna Medium; speed untouched, explicit one-turn overrides, unsent drafts only.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -89,7 +89,7 @@ function captureSelectorDiagnostic(doc,stage){
       labelledBy:nodes.map((n,i)=>n.id&&(e.getAttribute('aria-labelledby')||'').split(/\s+/).includes(n.id)?i:null).filter(i=>i!==null),
       children:Array.from(e.querySelectorAll('button,[role],input,label')).filter(visible).slice(0,60).map(describe)
     }));
-    selectorDiagnostic={version:'0.1.5',stage,controls,roots};
+    selectorDiagnostic={version:'0.1.6',stage,controls,roots};
   }catch{}
 }
 // Unified picker, observed in the live v0.1.1 capture. The model radio
@@ -140,16 +140,31 @@ function sharedPickerStep(doc,target,state,now,fail){
       sharedReceipt={control,target:{...target}};
       return {done:true,ok:true,message:target.model+' / '+target.effort+' verified; speed untouched.',focusReturn:doc.activeElement===control?control:null};
     }
-    if(now>=u.deadline)return fail('Verified picker did not close.');
     const roots=ownedPickerMenus(doc,control);
-    if(roots.length!==1)return {done:false,message:'Waiting for picker to close…'};
-    const root=roots[0],subs=pickerMenus(doc).filter(m=>m!==root);
-    if(subs.length)return fail('Unexpected submenu during picker closure.');
-    if(u.closeCount>=2)return {done:false,message:'Waiting for verified picker to close…'};
-    const menu=subs[0]||root,active=doc.activeElement;
-    const keyTarget=menu.contains(active)?active:Array.from(menu.querySelectorAll('[role="menuitemradio"],[role="menuitem"]')).filter(visible)[0];
-    if(!keyTarget||!sendPickerKey(doc,keyTarget,'Escape'))return fail('Could not close the verified native picker.');
-    u.closeCount++;return {done:false,message:'Closing verified picker…'};
+    if(roots.length!==1)return now>=u.deadline?fail('Picker closure could not be verified.'):{done:false,message:'Waiting for picker to close…'};
+    const root=roots[0];
+    if(pickerMenus(doc).some(m=>m!==root))return fail('Unexpected submenu during picker closure.');
+    // Recheck the exact radio and effort while waiting. Never focus or
+    // send keys to a menu item (it may be a non-focusable row).
+    const matching=Array.from(root.querySelectorAll('[role="menuitemradio"]')).filter(visible).filter(e=>exactFieldLabel('model',e,target.model));
+    if(matching.length!==1||matching[0].getAttribute('aria-checked')!=='true'||!readField('effort',control,target.effort))return fail('Model or reasoning changed before picker closed.');
+    const group=matching[0].closest?.('[role="group"]')||root;
+    if(Array.from(group.querySelectorAll('[role="menuitemradio"]')).filter(visible).filter(e=>e.getAttribute('aria-checked')==='true').length!==1)return fail('Model selection became ambiguous before picker closed.');
+    if(!u.closeCount){
+      u.closeCount=1;
+      // Escape is a dismissal action on the verified menu itself. It
+      // does not require focus and cannot select a menu item.
+      if(typeof doc.defaultView?.KeyboardEvent==='function'&&typeof root.dispatchEvent==='function'){
+        root.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));
+        return {done:false,message:'Closing verified picker…'};
+      }
+      u.deadline=now;
+    }
+    if(now<u.deadline)return {done:false,message:'Waiting for verified picker to close…'};
+    // If native dismissal is refused, allow the user to close it once.
+    // No continuation, further selector actions, or ready receipt until
+    // the original closed model + effort readback succeeds.
+    return {done:false,message:'Model and reasoning selected. Close the picker (Esc) to finish verification. No continuation prepared.'};
   }
   if(!expanded){
     if(u.stage==='opening')return waiting('Waiting for unified picker (open '+u.opens+(state.requireBaseline?', approved override':'')+')');
@@ -349,6 +364,7 @@ function signalState(phase, confidence, reason, title) {
     failed: ['Response failed', true, true],
     limit: ['Conversation limit', true, true],
     invalid: ['Uncertain state / invalid marker', true, true],
+    selector: ['Model selection paused', true, false],
     budget: ['Manual follow-up limit reached', true, true],
     stopped: ['Manually stopped', false, false],
   };
@@ -372,7 +388,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v2';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.5</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Medium · Speed unchanged</small><button id="baseline">Set baseline</button><label for="override">One-turn override</label><select id="override" style="max-width:100%"><option value="GPT-6 Luna|High">Luna · High</option><option value="GPT-6.1 Terra|Medium">Terra · Medium</option><option value="GPT-6.1 Terra|High">Terra · High</option><option value="GPT-6.2 Sol|Medium">Sol · Medium (one-time)</option><option value="GPT-6.2 Sol|High">Sol · High (one-time)</option></select> <button id="approve">Approve once</button></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.6</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Medium · Speed unchanged</small><button id="baseline">Set baseline</button><label for="override">One-turn override</label><select id="override" style="max-width:100%"><option value="GPT-6 Luna|High">Luna · High</option><option value="GPT-6.1 Terra|Medium">Terra · Medium</option><option value="GPT-6.1 Terra|High">Terra · High</option><option value="GPT-6.2 Sol|Medium">Sol · Medium (one-time)</option><option value="GPT-6.2 Sol|High">Sol · High (one-time)</option></select> <button id="approve">Approve once</button></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -512,7 +528,7 @@ function signalState(phase, confidence, reason, title) {
     let tail=[];
     const t=turns();
     const result=marker(t.assistant,details=>{tail=details;});
-    return JSON.stringify({version:'0.1.5',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
+    return JSON.stringify({version:'0.1.6',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
   };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);
@@ -723,7 +739,7 @@ function signalState(phase, confidence, reason, title) {
     const key=event+': '+detail;
     if(r.holdKey!==key){if(r.holdEvent!==event)notify(event,detail,r.settings);r.holdEvent=event;r.holdKey=key;render('Armed — '+(EVENTS[event]?.[0]||event)+': '+detail);}
   }
-  function pause(r,event,detail,t){
+  function pause(r,event,detail,t,requiresBaseline=false){
     // Never reuse the response that triggered a pause. A new manual user
     // turn is required, even when the old terminal marker remains visible.
     r.step='paused';r.priorUser=t?.uid||r.activeUser||r.priorUser;
@@ -732,7 +748,7 @@ function signalState(phase, confidence, reason, title) {
     r.sawGeneration=false;r.sawSubmission=false;r.freshnessSince=0;
     r.completion=null;r.until=0;r.markerRetryAt=0;r.expectedMarker=null;r.expectedMarkerRaw=null;
     r.waitSource=null;r.lastCountdown=null;r.mismatchAt=0;r.deadline=Infinity;
-    r.pauseEvent=event;r.pauseDetail=detail+' Monitoring resumes on a new manual turn.';
+    r.pauseEvent=event;r.pauseDetail=detail+(requiresBaseline?'':' Monitoring resumes on a new manual turn.');
     hold(r,event,r.pauseDetail);
   }
   // One-turn debt survives reloads; approvals themselves never do.
@@ -754,7 +770,7 @@ function signalState(phase, confidence, reason, title) {
   }
   function blockPolicy(r,message){
     r.policyJob=null;r.policyBlocked=true;r.override=null;
-    pause(r,'invalid',message+' Select baseline to retry. No automatic continuation.',turns());
+    pause(r,'selector',message+' Close any open picker, then select baseline to retry.',turns(),true);
   }
   function runPolicy(r,s,t,now){
     // No action while the app reports a non-idle or uncertain state.
@@ -989,7 +1005,7 @@ function signalState(phase, confidence, reason, title) {
       if(!composerEligible(document)){pause(r,'invalid','Composer unavailable, busy or contains a draft/attachment; nothing changed.',t);return;}
       const reasoning=configurationStep(document,BASELINE,r.selectionAttempt,now);
       if(!reasoning.done){render(reasoning.message);return;}
-      if(!reasoning.ok){pause(r,'invalid',reasoning.message,t);return;}
+      if(!reasoning.ok){pause(r,'selector',reasoning.message,t);return;}
       // A completed countdown may prepare a draft, never submit it.
       r.holdKey=null;r.holdEvent=null;r.step='ready';r.priorUser=t.uid;r.priorAssistant=t.aid;
       r.activeUser=null;r.acceptExistingAssistant=false;
