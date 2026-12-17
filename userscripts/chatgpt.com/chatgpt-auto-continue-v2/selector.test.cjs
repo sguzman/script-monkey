@@ -64,6 +64,13 @@ function sharedFixture(opts={}){
    r.click=()=>{clicks.push('model:'+name);if(!opts.modelRefuses){selected=name;displayModel=name;}expanded=false;doc.activeElement=trigger;};
    r.dispatchEvent=e=>{if(e.key==='Escape'){clicks.push('close');expanded=false;subOpen=false;doc.activeElement=trigger;}};return r;});
  group.querySelectorAll=()=>modelRows;
+ if(opts.radioFocusRefuses)for(const row of modelRows)row.focus=()=>{};
+ root.dispatchEvent=e=>{
+   if(e.key==='Escape'){
+     clicks.push('root-close');
+     if(!opts.closeRefuses){expanded=false;doc.activeElement=trigger;}
+   }
+ };
  const slider=node('SPAN',{role:'slider','aria-valuemin':'0','aria-valuemax':'4','aria-orientation':'horizontal'});
  const sliderGet=slider.getAttribute;slider.getAttribute=k=>k==='aria-valuenow'?effort==='High'?'2':effort==='Medium'?'1':'0':sliderGet(k);
  slider.dispatchEvent=e=>{clicks.push('effort:'+e.key);if(!opts.effortRefuses){if(e.key==='ArrowLeft')effort='Medium';if(e.key==='ArrowRight')effort='High';}if(e.key==='Escape'){expanded=false;doc.activeElement=trigger;}};
@@ -78,7 +85,7 @@ function sharedFixture(opts={}){
  root.contains=e=>[...modelRows,slider,subtrigger,group].includes(e);
  doc.getElementById=id=>id==='picker'&&expanded?root:id==='speed-menu'&&subOpen?sub:null;
  doc.querySelectorAll=sel=>[selectors.model,selectors.effort,api.SHARED_PICKER,'button[aria-haspopup]'].includes(sel)?[trigger]:sel.startsWith('[role="menu"]')?(expanded?[root,...(subOpen?[sub]:[])]:[]):[];
- return {doc,clicks,state:()=>({selected,displayModel,effort,speed,expanded,subOpen})};
+ return {doc,clicks,manualClose:()=>{expanded=false;doc.activeElement=trigger;},changeModel:m=>{selected=m;displayModel=m;},state:()=>({selected,displayModel,effort,speed,expanded,subOpen})};
 }
 check('observed unified picker selects the exact explicit model and named effort without touching speed',()=>{
  const f=sharedFixture();const result=run(f);assert(result.ok,result.message);
@@ -153,5 +160,27 @@ check('closed label mismatch still fails verification even with the correct chec
  const f=sharedFixture({selected:BASELINE.model,displayModel:'GPT-6.2 Sol',effort:BASELINE.effort});
  const result=run(f,BASELINE);
  assert(!result.ok);assert(!api.configVerified(f.doc,BASELINE));
+});
+check('verified native menu closes even when radio rows cannot receive focus',()=>{
+ const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:'Medium',radioFocusRefuses:true});
+ const result=run(f,BASELINE);assert(result.ok,result.message);
+ assert(f.clicks.includes('root-close'));assert(!f.clicks.includes('submenu'));
+});
+check('refused native dismissal waits for manual closure with no additional actions',()=>{
+ const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:'Medium',closeRefuses:true});
+ const target={model:BASELINE.model,effort:'High'},state={requireBaseline:true};
+ let result;
+ for(let now=0;now<=10000;now+=350){result=configurationStep(f.doc,target,state,now);assert(!result.done);}
+ assert(result.message.includes('Close the picker'));assert(!api.configVerified(f.doc,target));
+ assert.equal(f.clicks.filter(x=>x==='root-close').length,1);
+ assert(!f.clicks.includes('submenu'));
+ f.manualClose();result=configurationStep(f.doc,target,state,11000);assert(result.ok,result.message);assert(api.configVerified(f.doc,target));
+});
+check('selection drift while awaiting manual closure blocks authorization',()=>{
+ const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:'Medium',closeRefuses:true});
+ const state={},target=BASELINE;
+ for(let now=0;now<=5000;now+=350){assert(!configurationStep(f.doc,target,state,now).done);}
+ f.changeModel('GPT-6.2 Sol');
+ const result=configurationStep(f.doc,target,state,6000);assert(result.done&&!result.ok);assert(!api.configVerified(f.doc,target));
 });
 console.log(n+' selector regressions passed');
