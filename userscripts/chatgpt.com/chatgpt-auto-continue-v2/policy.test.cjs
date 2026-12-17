@@ -3,18 +3,18 @@ const src=fs.readFileSync(path.join(__dirname,'chatgpt-auto-continue-usage-guard
 const core=src.slice(src.indexOf('const BASELINE='),src.indexOf('function formatCountdown('));
 const runtime=src.slice(src.indexOf('  // One-turn debt'),src.indexOf('  function begin('));
 const make=new Function('priorDebt',core+`
-let now=0,signal='finished',pair={uid:'u1',aid:'a1'},baselineVerified=true,eligible=true,confirmed=true,storageOK=true,selectOK=true,done=true,selectionCalls=[],selectionAttempts=[],messages=[],pauses=0,confirmCalls=0;
+let now=0,signal='finished',pair={uid:'u1',aid:'a1'},baselineVerified=true,eligible=true,confirmed=true,storageOK=true,selectOK=true,done=true,selectionCalls=[],selectionAttempts=[],messages=[],pauses=0,confirmCalls=0,lastPauseEvent=null,requiresBaseline=false;
 const host={},document={},debtKeyName='chatgpt-auto-continue-v2-restore-route';
 const store=new Map(priorDebt?[[debtKeyName,priorDebt]]:[]);
 const sessionStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>{if(!storageOK)throw Error('storage');store.set(k,v);},removeItem:k=>{if(!storageOK)throw Error('storage');store.delete(k);}};
 const window={confirm:()=>{confirmCalls++;return confirmed;}};
-const render=msg=>messages.push(msg),hold=(r,e,msg)=>messages.push(msg),pause=(r,e,msg)=>{r.step='paused';pauses++;messages.push(msg);};
+const render=msg=>messages.push(msg),hold=(r,e,msg)=>messages.push(msg),pause=(r,e,msg,t,manualRecovery=false)=>{r.step='paused';pauses++;messages.push(msg);lastPauseEvent=e;requiresBaseline=manualRecovery;};
 const el=()=>({addEventListener:()=>{}}),schedule=()=>{},route=()=> 'chat',phase=()=>signal,turns=()=>pair;
 const run={route:'chat',step:'paused',initialPending:false,policyBlocked:false,policyJob:null,override:null};
 composerEligible=()=>eligible;configVerified=()=>baselineVerified;
 configurationStep=(doc,target,attempt,now)=>{selectionCalls.push({...target});selectionAttempts.push({...attempt});return {done,ok:selectOK,message:selectOK?'verified':'failed'};};
 `+runtime+`
-return {run,BASELINE,manualPolicy,tick:()=>runPolicy(run,signal,pair,now+=350),set:x=>{if('signal'in x)signal=x.signal;if('pair'in x)pair=x.pair;if('baselineVerified'in x)baselineVerified=x.baselineVerified;if('eligible'in x)eligible=x.eligible;if('confirmed'in x)confirmed=x.confirmed;if('storageOK'in x)storageOK=x.storageOK;if('selectOK'in x)selectOK=x.selectOK;if('done'in x)done=x.done;if('shared'in x)sharedReceipt=x.shared?{target:BASELINE}:null;},state:()=>({debtRoute,selectionCalls,selectionAttempts,messages,pauses,confirmCalls})};
+return {run,BASELINE,manualPolicy,tick:()=>runPolicy(run,signal,pair,now+=350),set:x=>{if('signal'in x)signal=x.signal;if('pair'in x)pair=x.pair;if('baselineVerified'in x)baselineVerified=x.baselineVerified;if('eligible'in x)eligible=x.eligible;if('confirmed'in x)confirmed=x.confirmed;if('storageOK'in x)storageOK=x.storageOK;if('selectOK'in x)selectOK=x.selectOK;if('done'in x)done=x.done;if('shared'in x)sharedReceipt=x.shared?{target:BASELINE}:null;},state:()=>({debtRoute,selectionCalls,selectionAttempts,messages,pauses,confirmCalls,lastPauseEvent,requiresBaseline})};
 `);
 const approved={model:'GPT-6.1 Terra',effort:'Medium'};
 let n=0;const check=(name,fn)=>{fn();n++;console.log('PASS '+name);};
@@ -35,4 +35,10 @@ check('explicit baseline cancels unused approval',()=>{const h=make(null);h.manu
 check('busy or nonempty composer cannot start override',()=>{const h=make(null);h.set({eligible:false});h.manualPolicy(approved,'override');assert.equal(h.run.policyJob,null);assert.equal(h.state().confirmCalls,0);});
 check('automatic baseline is applied before normal continuation',()=>{const h=make(null);h.run.initialPending=true;h.tick();h.tick();assert.deepEqual(h.state().selectionCalls,[h.BASELINE]);assert.equal(h.run.initialPending,false);});
 check('unified-picker override requires live baseline check in the same selection transaction',()=>{const h=make(null);h.set({shared:true});h.manualPolicy(approved,'override');h.tick();assert.deepEqual(h.state().selectionCalls,[approved]);assert.equal(h.state().selectionAttempts[0].requireBaseline,true);assert.equal(h.run.override.phase,'awaiting');});
+check('selector errors have a distinct status and require explicit baseline recovery',()=>{
+ const h=make(null);h.manualPolicy(approved,'override');h.set({selectOK:false});h.tick();
+ assert(h.run.policyBlocked);assert.equal(h.state().lastPauseEvent,'selector');assert(h.state().requiresBaseline);
+ assert.equal(h.state().debtRoute,'chat');h.tick();assert.equal(h.state().selectionCalls.length,1);
+ h.set({selectOK:true});h.manualPolicy(h.BASELINE,'restore');h.tick();assert(!h.run.policyBlocked);assert.equal(h.state().debtRoute,null);
+});
 console.log(n+' policy regressions passed');
