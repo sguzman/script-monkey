@@ -3,28 +3,33 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('n
 const src=fs.readFileSync(path.join(__dirname,'chatgpt-auto-continue-usage-guard.user.js'),'utf8');
 new Function(src);
 const code=src.slice(src.indexOf('function parseWaitSeconds('),src.indexOf('function signalState('))+
-src.slice(src.indexOf('  function detach('),src.indexOf('  // One-turn debt'))+
+src.slice(src.indexOf('  function detach('),src.indexOf('  // One-turn restoration obligation'))+
 src.slice(src.indexOf('  function act('),src.indexOf('  function schedule('))+
 src.slice(src.indexOf('  function freshPair('),src.indexOf('  function renderedChildren('));
+const runtime=src.slice(src.indexOf('  // One-turn restoration obligation'),src.indexOf('  function begin('));
 const make=new Function(code+`
 let armedRoute='chat',currentRoute='chat',run,acquiring=false,requestToken=0,explicitStart=false;
-let now=10000,signal='finished',pair={uid:'u2',aid:'a2',after:true,assistant:{}},status='CONTINUE',effort=null,reason='fresh-assistant-terminal-action';
-let drafts=0,reasoningCalls=0,reasoningOK=true,debtRoute=null,releases=0,acquires=0,notices=[],hud='';
+let now=10000,signal='finished',pair={uid:'u2',aid:'a2',after:true,assistant:{}},status='CONTINUE',effort=null,config=null,reason='fresh-assistant-terminal-action';
+let drafts=0,reasoningCalls=0,reasoningOK=true,releases=0,acquires=0,notices=[],hud='',selected={...BASELINE},selectionTargets=[],storageOK=true;
 const Date={now:()=>now},route=()=>currentRoute,phase=()=>signal,turns=()=>pair;
 const document={documentElement:{dataset:{get chatSignalsReason(){return reason;}}}};
 const EVENTS={},notify=(event)=>notices.push(event),render=msg=>hud=msg,acquire=()=>acquires++;
-const marker=()=>({status,raw:status?'[['+status+']]':null,reasoning:effort,reason:'missing'});
-const runPolicy=()=>false;composerEligible=()=>true;configurationStep=()=>{reasoningCalls++;return {done:true,ok:reasoningOK,message:'configuration result'};};
+const marker=()=>({status,raw:status?'[['+status+']]':null,reasoning:effort,config,reason:'missing'});
+const store=new Map(),sessionStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>{if(!storageOK)throw Error('storage');store.set(k,v);},removeItem:k=>{if(!storageOK)throw Error('storage');store.delete(k);}};
+const el=()=>({addEventListener:()=>{}}),schedule=()=>{},host={};
+composerEligible=()=>true;configVerified=(doc,t)=>sameConfig(selected,t);
+configurationStep=(doc,t)=>{reasoningCalls++;selectionTargets.push({...t});if(reasoningOK)selected={...t};return {done:true,ok:reasoningOK,message:'configuration result'};};
 const prepareDraft=()=>{drafts++;return 'prepared';},setArmedRoute=v=>armedRoute=v;
+`+runtime+`
 function reset(step='settling',count=0){
   armedRoute=currentRoute='chat';signal='finished';reason='fresh-assistant-terminal-action';
-  pair={uid:'u2',aid:'a2',after:true,assistant:{}};status='CONTINUE';effort=null;reasoningOK=true;drafts=reasoningCalls=releases=acquires=0;notices=[];hud='';
+  pair={uid:'u2',aid:'a2',after:true,assistant:{}};status='CONTINUE';effort=null;config=null;reasoningOK=true;drafts=reasoningCalls=releases=acquires=0;notices=[];hud='';selected={...BASELINE};selectionTargets=[];storageOK=true;store.clear();debtRoute=null;
   run={route:'chat',step,count,settings:{max:2,delay:3,waitMinutes:3,prepareDraft:true,continuePrompt:'continue'},
     priorUser:'u1',priorAssistant:'a1',activeUser:'u2',completion:{uid:'u2',aid:'a2'},until:now,
     deadline:now-1,sawGeneration:true,release:()=>releases++};
 }
-return {reset,act,stop,advance:n=>now+=n,set:(x)=>{if('signal'in x)signal=x.signal;if('status'in x)status=x.status;if('effort'in x)effort=x.effort;if('reasoningOK'in x)reasoningOK=x.reasoningOK;if('pair'in x)pair=x.pair;if('route'in x)currentRoute=x.route;if('reason'in x)reason=x.reason;},
-state:()=>({armedRoute,run,drafts,reasoningCalls,releases,acquires,notices,hud})};
+return {reset,act,stop,manualBaseline,advance:n=>now+=n,set:(x)=>{if('signal'in x)signal=x.signal;if('status'in x)status=x.status;if('effort'in x)effort=x.effort;if('config'in x)config=x.config;if('selected'in x)selected=x.selected;if('storageOK'in x)storageOK=x.storageOK;if('reasoningOK'in x)reasoningOK=x.reasoningOK;if('pair'in x)pair=x.pair;if('route'in x)currentRoute=x.route;if('reason'in x)reason=x.reason;},
+state:()=>({armedRoute,run,drafts,reasoningCalls,releases,acquires,notices,hud,selected,selectionTargets,debtRoute})};
 `);
 const h=make();let passed=0;
 function check(name,fn){fn();passed++;console.log('PASS '+name);}
@@ -86,17 +91,51 @@ check('reload and kill intent boundary is explicit in source',()=>{
   assert.equal(src.includes("const active=explicitStart&&!restored"),true);
   assert.equal(src.includes("function finish("),false);
 });
-check('reasoning change at expiry prevents stale selection and draft',()=>{
- h.reset();h.set({effort:'HIGH'});h.act();h.set({effort:'MEDIUM'});h.advance(3000);h.act();assert.equal(h.state().run.step,'paused');assert.equal(h.state().reasoningCalls,0);assert.equal(h.state().drafts,0);
+const base={model:'GPT-6 Luna',effort:'Medium'},terra={model:'GPT-6.1 Terra',effort:'Medium'},sol={model:'GPT-6.2 Sol',effort:'High'};
+check('exact configuration selected immediately, before draft; no manual approval',()=>{
+ h.reset();h.set({config:terra});h.act();assert.deepEqual(h.state().selected,terra);assert.equal(h.state().run.override.phase,'awaiting');assert.equal(h.state().debtRoute,'chat');
+ assert.equal(h.state().reasoningCalls,1);assert.equal(h.state().drafts,0);h.advance(3000);h.act();
+ assert.equal(h.state().run.step,'ready');assert.equal(h.state().drafts,1);assert.equal(h.state().reasoningCalls,1);
 });
-check('baseline applied once at expiry',()=>{
- h.reset();h.set({effort:'MEDIUM'});h.act();assert.equal(h.state().reasoningCalls,0);h.advance(3000);h.act();assert.equal(h.state().reasoningCalls,1);assert.equal(h.state().drafts,1);h.act();assert.equal(h.state().reasoningCalls,1);
+check('configuration change during countdown cancels stale selection and restores baseline',()=>{
+ h.reset();h.set({config:sol});h.act();h.set({config:terra});h.advance(3000);h.act();assert.equal(h.state().run.step,'paused');assert.equal(h.state().drafts,0);
+ h.act();assert.deepEqual(h.state().selected,base);assert.equal(h.state().debtRoute,null);
 });
-check('unverified effort does not prepare draft',()=>{
- h.reset();h.set({effort:'MEDIUM',reasoningOK:false});h.act();h.advance(3000);h.act();assert.equal(h.state().run.step,'paused');assert.equal(h.state().reasoningCalls,1);assert.equal(h.state().drafts,0);
+check('baseline verified before draft; no config or legacy high selects baseline',()=>{
+ for(const effort of [null,'HIGH','KEEP','MEDIUM']){
+  h.reset();h.set({effort,selected:sol});h.act();assert.deepEqual(h.state().selected,base);assert.equal(h.state().reasoningCalls,1);h.advance(3000);h.act();assert.equal(h.state().drafts,1);assert.equal(h.state().reasoningCalls,1);
+ }
 });
-check('terminal status does not select effort',()=>{
- h.reset();h.set({effort:'HIGH',status:'QA_REQUIRED'});h.act();assert.equal(h.state().reasoningCalls,0);assert.equal(h.state().drafts,0);
+check('unverified selection does not prepare a draft',()=>{
+ h.reset();h.set({config:sol,reasoningOK:false});h.act();assert.equal(h.state().run.step,'paused');assert.equal(h.state().run.policyBlocked,true);assert.equal(h.state().reasoningCalls,1);assert.equal(h.state().drafts,0);assert.equal(h.state().debtRoute,'chat');
 });
-check('HIGH recommendation alone pauses without selector or draft',()=>{h.reset();h.set({effort:'HIGH'});h.act();h.advance(3000);h.act();assert.equal(h.state().run.step,'paused');assert.equal(h.state().reasoningCalls,0);assert.equal(h.state().drafts,0);});
+check('explicit configuration with a pause status selects next manual turn without draft',()=>{
+ h.reset();h.set({config:terra,status:'QA_REQUIRED'});h.act();assert.deepEqual(h.state().selected,terra);assert.equal(h.state().run.step,'paused');assert.equal(h.state().drafts,0);assert.equal(h.state().run.override.phase,'awaiting');
+});
+check('automatic request is consumed once, stale finished signal cannot restore early, then baseline restores',()=>{
+ h.reset();h.set({config:sol});h.act();h.advance(3000);h.act();
+ h.set({pair:{uid:'u3',aid:'a2',after:false,assistant:{}},signal:'finished'});h.act();assert.equal(h.state().run.override.phase,'inFlight');assert.deepEqual(h.state().selected,sol);
+ h.set({pair:next,signal:'generating'});h.act();assert.deepEqual(h.state().selected,sol);
+ h.set({signal:'finished',config:null,status:'ALL_DONE'});h.act();assert.deepEqual(h.state().selected,base);assert.equal(h.state().debtRoute,null);
+ h.act();h.advance(1000);h.act();assert.equal(h.state().run.step,'paused');assert.deepEqual(h.state().selected,base);
+});
+check('successive exact requests choose new configurations after the previous turn',()=>{
+ h.reset();h.set({config:terra});h.act();h.advance(3000);h.act();
+ h.set({pair:next,signal:'generating'});h.act();
+ h.set({signal:'finished',config:sol});h.act();h.act();h.advance(1000);h.act();
+ assert.deepEqual(h.state().selected,sol);assert.equal(h.state().run.override.beforeUid,'u3');assert.equal(h.state().run.override.phase,'awaiting');
+});
+check('failed persistence does not select a nonbaseline model',()=>{
+ h.reset();h.set({config:terra,storageOK:false});h.act();assert.equal(h.state().run.policyBlocked,true);assert.equal(h.state().reasoningCalls,0);assert.equal(h.state().drafts,0);
+});
+check('manual baseline cancels a selected request and prevents old footer from reapplying it',()=>{
+ h.reset();h.set({config:terra});h.act();h.manualBaseline();h.act();
+ assert.deepEqual(h.state().selected,base);assert.equal(h.state().debtRoute,null);assert.equal(h.state().run.step,'paused');h.act();assert.deepEqual(h.state().selected,base);
+});
+check('configuration is selected before waiting countdown and draft only at expiry',()=>{
+ h.reset();h.set({config:terra,status:'WAITING'});h.act();assert.deepEqual(h.state().selected,terra);assert.equal(h.state().drafts,0);h.advance(180000);h.act();assert.equal(h.state().drafts,1);
+});
+check('disappearing status after request cancels it and restores baseline',()=>{
+ h.reset();h.set({config:sol});h.act();h.set({status:null,config:null});h.advance(3000);h.act();assert.equal(h.state().run.step,'paused');assert.equal(h.state().drafts,0);h.act();assert.deepEqual(h.state().selected,base);assert.equal(h.state().debtRoute,null);
+});
 console.log(passed+' armed-state regressions passed');
