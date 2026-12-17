@@ -7,7 +7,7 @@
       "id": "chatgpt-auto-continue-usage-guard",
       "site": "chatgpt.com",
       "title": "ChatGPT Auto-Continue Usage Guard",
-      "summary": "Prepare unsent continuation drafts with a verified Luna Medium baseline and explicit one-turn model/effort overrides, restoring baseline after completion.",
+      "summary": "Prepare unsent continuation drafts with an automatic six-configuration model/effort policy, default Luna Medium and one-turn restoration.",
       "hosts": [
         "chatgpt.com",
         "www.chatgpt.com"
@@ -25,7 +25,7 @@
           "id": "default",
           "path": "userscripts/chatgpt.com/chatgpt-auto-continue-v2/chatgpt-auto-continue-usage-guard.user.js",
           "compatibility": {
-            "firefox": "live user QA: six approved model/effort configurations and automatic baseline restoration (v0.1.6)",
+            "firefox": "live user QA for selector and automatic baseline restoration (v0.1.6); automatic CONFIG footer path tested synthetically (v0.1.7)",
             "chromium": "unverified"
           }
         }
