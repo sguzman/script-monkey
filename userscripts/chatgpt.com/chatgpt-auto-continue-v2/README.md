@@ -1,53 +1,42 @@
-# ChatGPT Auto-Continue Usage Guard — v0.1.6
+# ChatGPT Auto-Continue Usage Guard — v0.1.7
 
-Separate replacement for the retired v0.2.15. The original archive and inert legacy URL remain untouched. The replacement is listed in the active catalog after live QA. v0.1.3 passed live Luna Medium baseline selection, but live overrides failed with a picker opening timeout. v0.1.4 opened the picker live but falsely rejected the baseline because its model label disappears when open. v0.1.5 passed live Luna High selection, but a subsequent selector transaction reported inability to close the verified picker. v0.1.6 addresses the closure failure and separates selector errors from marker errors. All six permitted model/effort configurations have passed live selection across v0.1.3, v0.1.5 and v0.1.6.
+Active replacement for the retired Auto-Continue v0.2.15. The old archive and inert legacy update URL remain untouched.
 
-## Install
+[Install/update userscript](https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue-v2/chatgpt-auto-continue-usage-guard.user.js) in Tampermonkey. Reload ChatGPT and arm the conversation if it is not already armed. The Chat Signals dependency and existing storage keys remain unchanged. Use [PROMPT.md](PROMPT.md) to replace the automation portion of your custom instructions; keep unrelated preferences and status rules.
 
-[Install userscript](https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue-v2/chatgpt-auto-continue-usage-guard.user.js) (Tampermonkey). Disable the old script and reload ChatGPT tabs first. The existing Chat Signals dependency is unchanged. No npm/build required.
+## Automatic next-turn configuration
 
-Use the [new project prompt](PROMPT.md) as the automation portion of global instructions; keep unrelated personal preferences separately.
+Every fresh, completed assistant response with a valid project status can include one optional standalone CONFIG immediately before the status (or optional MILESTONE). These are the exact supported markers:
 
-## Policy and controls
+```text
+[[CONFIG: GPT-6 Luna / Medium]]
+[[CONFIG: GPT-6 Luna / High]]
+[[CONFIG: GPT-6.1 Terra / Medium]]
+[[CONFIG: GPT-6.1 Terra / High]]
+[[CONFIG: GPT-6.2 Sol / Medium]]
+[[CONFIG: GPT-6.2 Sol / High]]
+```
 
-- Arm an existing conversation. In a reliable idle, historical-finished, or finished state, the script automatically verifies/selects **GPT-6 Luna / Medium** before the next continuation; if arming during generation, it waits until the response finishes. Only model and reasoning are selected and verified.
-- The only alternate configurations are Luna High, Terra Medium/High, Sol Medium/High, speed unchanged. From a verified baseline, choose an exact configuration in the HUD and click **Approve once**; confirm the exact one-turn authorization. No assistant marker grants this authorization.
-- After verified override selection manually send the next task (or literal `continue`). The first observed new user turn consumes the approval. Restore Luna Medium after that turn finishes, including terminal-status replies, before preparing any further continuation. A session-storage restoration obligation survives reload; approval itself does not. Explicit Stop/Kill suspends every action, including pending restoration; re-arm the original conversation to restore. The script cannot prevent manual sends elsewhere, tab closure, or platform-side changes.
-- A HIGH marker with CONTINUE or WAITING pauses and requests human approval; HIGH on INPUT_REQUIRED is just advice. MEDIUM and KEEP both use the baseline for normal automated iteration; KEEP never preserves an expired override. Sol is explicitly one-time, not an automatic fallback.
-- Normal continuation keeps the existing validated marker grammar, adaptive waits, persistent arming, conversation Web Lock, notifications, and **unsent** draft preparation. The script never submits a prompt.
-- No selector action while generation or unreliable Signals state is observed. No speculative slider index, Default mode, faster speed, unrelated click, repeated automatic selection retries, or substitution if a control/option is absent. Every selection must be read back from exact native control state; speed is never inspected or changed. Existing draft/attachments and nonempty/busy composers are preserved.
-- **Set baseline** is an explicit recovery/cancel action. On an unsuccessful selection, the HUD pauses and asks for a diagnostic rather than continuing.
+- The user has authorized all six pairs for automatic **one-turn** selection. The HUD no longer has an override dropdown, an approval button, or confirmation dialogs. No INPUT_REQUIRED is needed solely for configuration selection.
+- Missing, unsupported, malformed, duplicate, non-footer, or conflicting CONFIG values resolve to GPT-6 Luna / Medium. Quoted, code-formatted, or otherwise excluded markers cannot select a model. Old REASONING footers are accepted for transition compatibility but cannot choose a nonbaseline configuration.
+- Model and reasoning are selected and verified as soon as a fresh valid footer settles, including before the countdown or a manual follow-up on a pause status. A request applies to the next user turn only. After that turn, restore Luna Medium, then apply any new valid request from the fresh response. A blank or missing project footer never reuses a previous request. If the footer changes or disappears during a pending countdown, cancel the old request and restore the baseline.
+- The status controls the existing continuation/wait timer and pause/notification logic. CONTINUE and WAITING can prepare an **unsent** continuation draft after selection and final readback. Other statuses prepare no draft. User submission is unchanged. Existing drafts/attachments are preserved.
+- A restoration obligation is recorded before any nonbaseline selector action and survives reload or navigation. Old requests do not survive reload. Stop/Kill suspends automation; re-arm the original conversation to restore if necessary. Set baseline cancels a pending request and provides recovery after genuine selector failures.
+- Speed is entirely user-controlled. The script does not select or verify speed, open the speed submenu, or use speed as a condition of continuation. The platform itself may change defaults on a model change; set Normal manually. No unsupported model or effort is selected.
+- The native picker must be uniquely owned and the exact model radio and effort read back. No speculative slider index, default model radio, unrelated click, retry loop or substitution. A refused dismissal waits for manual Esc, with no draft until closed readback. Genuine selector failures pause separately from marker failures.
 
 ## Verification
 
-Node syntax check and 199 dependency-free synthetic checks passed on v0.1.6:
-- 42 inherited status-marker and 13 reasoning-footer cases;
-- 7 inherited draft safety checks;
-- 25 armed-state regressions (including refusal of unapproved HIGH);
-- 27 model/effort selector checks (including the open-trigger label omission, closed-label mismatch, non-focusable closure row, refused dismissal, and drift regressions);
-- 12 one-turn approval, restoration, failure, reload and selector-status checks;
-- 72 additional unified-picker transitions (all 36 start/target pairs across six allowed configurations, at two mock speed values; no submenu or speed interaction).
+Version 0.1.6 passed live Firefox selection of all six permitted configurations across the v0.1.3–0.1.6 sequence. The user confirmed automatic restoration to Luna Medium after every override turn. The picker adapter retains the live-proven model/effort selection and focus-safe closure. Version 0.1.7 removes the manual approval step and uses the complete CONFIG footer as the automatic trigger.
 
-Run `node --check chatgpt-auto-continue-usage-guard.user.js`, then `node marker.test.cjs`, `node armed-state.test.cjs`, `node selector.test.cjs`, `node policy.test.cjs`.
+Version 0.1.7 passed JavaScript syntax verification and 224 dependency-free regressions:
+- 42 status-marker, 13 legacy reasoning-footer and 21 exact configuration-footer checks;
+- 7 unsent-draft safety checks;
+- 27 selector regressions and 72 model/effort transition checks;
+- 31 integrated armed-state and 11 restoration-policy checks.
 
-**Live verification:** Luna Medium and Luna High were confirmed in v0.1.3 and v0.1.5 respectively. In v0.1.6, the user confirmed Terra High, Terra Medium, Sol Medium and Sol High using the matching HUD and native composer, including explicit baseline recovery between successive approvals. The user subsequently confirmed automatic restoration to Luna Medium after every turn, completing the agreed live verification. Speed remains user-controlled and is never inspected.
+Run `node --check chatgpt-auto-continue-usage-guard.user.js`, `node marker.test.cjs`, `node selector.test.cjs`, `node armed-state.test.cjs`, and `node policy.test.cjs`.
 
-## Live finding and targeted v0.1.1 probe (2026-12-16)
+The automatic marker-driven path in v0.1.7 is verified synthetically, not yet in the user's live browser. The previously verified native picker paths are retained. Observe the next ordinary project iteration; no extra costly model calls or repeated selector-only QA are requested.
 
-The user's v0.1.0 failure snapshot identifies exactly one visible native button with `data-composer-navigation-target="reasoning"`, `data-selected-reasoning-effort="high"`, `aria-label="Select ChatGPT model"`, and `aria-haspopup="menu"`. It has no independent model/speed attribute; the popup was closed. The legacy adapter deliberately rejected this shared trigger. v0.1.1 recognizes that exact observed trigger and opens it once, capturing linked menu structure, allowlisted nested labels and selection attributes, then pauses **without selecting an option**. It does not claim live model or speed switching works.
-
-The v0.1.1 expanded capture confirms the root menu is both controlled and labelled by the shared trigger. It contains model radio items for GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol and Default (checked despite the closed Sol High label); a horizontal effort slider with observed range 0–4 and current High at 2; and one submenu trigger with no allowlisted label. There was no Standard speed evidence.
-
-## v0.1.2 implementation
-
-The unified adapter selects the exact explicit model radio and verifies its checked state, then adjusts reasoning using the selected effort label and verifies readback. v0.1.3 removes speed selection, speed verification, and speed submenu navigation. Speed remains entirely under user control. Before an approved override, the baseline is reverified.
-
-**Live test:** update, reload, and click Arm after the current response completes (if already armed and paused, click Set baseline). No message is needed. Check whether the HUD reports Luna Medium verified. If it pauses, send the retained **Copy model/effort/speed diagnostic**. This will reveal exactly what happened, including any expanded submenu. Do not use a higher model just to test.
-
-## v0.1.3 speed policy
-
-Speed is entirely user-controlled. The script never opens speed submenus, selects speed options, or checks speed as a condition of continuation. Set Normal manually in ChatGPT. Model selection may affect platform defaults; the script cannot guarantee or verify speed. The user observed the v0.1.3 baseline-ready HUD and native Luna Medium composer.
-
-## Current state
-
-v0.1.3 baseline is live-verified; v0.1.3 override QA failed, with Luna High timing out opening the unified picker after approval. v0.1.4 removes the separate preflight open/close cycle and verifies the baseline radio and effort in the same owned menu as the override. The override uses a focused native Enter keyboard action after the HUD confirmation; the ordinary baseline's first pointer-opening path is retained. Reopens use the focused keyboard action. A refused opening fails closed on a single bounded attempt. Live v0.1.4 successfully opened the picker but rejected the baseline. The supplied December 16 diagnostic showed an open trigger with no model label, an exact Luna radio checked, and the medium effort attribute. v0.1.5 checks the exact checked radio and effort attribute in the owned open menu; initial approval and final closed verification still require the exact closed model and effort. The diagnostic-derived fixture reproduced the v0.1.4 error before the fix, then passed with v0.1.5. No speed or submission policy changes. Live v0.1.5 Luna High override selection succeeded. The subsequent HUD reported 'Could not close the verified native picker.' A mock whose radio rows refuse focus reproduces that exact v0.1.5 error. v0.1.6 dismisses the owned menu itself with one Escape key event, with no row focus or speed interaction. If dismissal does not succeed, the selector waits for the user to close the menu and verifies the exact closed model and effort before issuing a ready receipt; drift or ambiguous state blocks selection. Selector failures now display 'Model selection paused' with explicit baseline recovery instructions instead of the marker-error status. Successful v0.1.6 closed-picker readbacks were observed for every Terra and Sol override. The user subsequently confirmed automatic restoration to Luna Medium after every turn. To check selection without submitting prompts, arm after a completed turn, ensure the composer is empty, click Set baseline and await verification. All six model/effort selection configurations have now been tested live. No further selection-only QA is requested. If the picker remains open with the close instruction, close it with Esc and allow final readback. For each, select the configuration in the HUD, click Approve once and confirm, verify the native composer, then click Set baseline and await verification before the next selection. No messages need to be submitted for this selection-only QA. Finish at baseline. Live selection and automatic restoration QA are complete. No additional test prompts are needed. The active catalog now identifies v0.1.6 as the replacement. Design outline: [REPLACEMENT-DESIGN.md](../chatgpt-auto-continue/REPLACEMENT-DESIGN.md).
+Historical diagnostics and earlier implementation notes remain in Git history; see also [the archived replacement design](../chatgpt-auto-continue/REPLACEMENT-DESIGN.md) for historical context. The current prompt and this README supersede the earlier approval policy.
