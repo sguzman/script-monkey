@@ -10,25 +10,25 @@ const runtime=src.slice(src.indexOf('  // One-turn restoration obligation'),src.
 const make=new Function(code+`
 let armedRoute='chat',currentRoute='chat',run,acquiring=false,requestToken=0,explicitStart=false;
 let now=10000,signal='finished',pair={uid:'u2',aid:'a2',after:true,assistant:{}},status='CONTINUE',effort=null,config=null,reason='fresh-assistant-terminal-action';
-let drafts=0,reasoningCalls=0,reasoningOK=true,releases=0,acquires=0,notices=[],hud='',selected={...BASELINE},selectionTargets=[],storageOK=true;
+let drafts=0,reasoningCalls=0,reasoningOK=true,releases=0,acquires=0,notices=[],hud='',selected={...BASELINE},selectionTargets=[],storageOK=true,composerReady=true;
 const Date={now:()=>now},route=()=>currentRoute,phase=()=>signal,turns=()=>pair;
 const document={documentElement:{dataset:{get chatSignalsReason(){return reason;}}}};
 const EVENTS={},notify=(event)=>notices.push(event),render=msg=>hud=msg,acquire=()=>acquires++;
 const marker=()=>({status,raw:status?'[['+status+']]':null,reasoning:effort,config,reason:'missing'});
 const store=new Map(),sessionStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>{if(!storageOK)throw Error('storage');store.set(k,v);},removeItem:k=>{if(!storageOK)throw Error('storage');store.delete(k);}};
 const el=()=>({addEventListener:()=>{}}),schedule=()=>{},host={};
-composerEligible=()=>true;configVerified=(doc,t)=>sameConfig(selected,t);
+selectorComposerReady=()=>composerReady;configVerified=(doc,t)=>sameConfig(selected,t);
 configurationStep=(doc,t)=>{reasoningCalls++;selectionTargets.push({...t});if(reasoningOK)selected={...t};return {done:true,ok:reasoningOK,message:'configuration result'};};
 const prepareDraft=()=>{drafts++;return 'prepared';},setArmedRoute=v=>armedRoute=v;
 `+runtime+`
 function reset(step='settling',count=0){
   armedRoute=currentRoute='chat';signal='finished';reason='fresh-assistant-terminal-action';
-  pair={uid:'u2',aid:'a2',after:true,assistant:{}};status='CONTINUE';effort=null;config=null;reasoningOK=true;drafts=reasoningCalls=releases=acquires=0;notices=[];hud='';selected={...BASELINE};selectionTargets=[];storageOK=true;store.clear();debtRoute=null;
+  pair={uid:'u2',aid:'a2',after:true,assistant:{}};status='CONTINUE';effort=null;config=null;reasoningOK=true;drafts=reasoningCalls=releases=acquires=0;notices=[];hud='';selected={...BASELINE};selectionTargets=[];storageOK=true;composerReady=true;store.clear();debtRoute=null;
   run={route:'chat',step,count,settings:{max:2,delay:3,waitMinutes:3,prepareDraft:true,continuePrompt:'continue'},
     priorUser:'u1',priorAssistant:'a1',activeUser:'u2',completion:{uid:'u2',aid:'a2'},until:now,
     deadline:now-1,sawGeneration:true,release:()=>releases++};
 }
-return {reset,act,stop,manualBaseline,advance:n=>now+=n,set:(x)=>{if('signal'in x)signal=x.signal;if('status'in x)status=x.status;if('effort'in x)effort=x.effort;if('config'in x)config=x.config;if('selected'in x)selected=x.selected;if('storageOK'in x)storageOK=x.storageOK;if('reasoningOK'in x)reasoningOK=x.reasoningOK;if('pair'in x)pair=x.pair;if('route'in x)currentRoute=x.route;if('reason'in x)reason=x.reason;},
+return {reset,act,stop,manualBaseline,advance:n=>now+=n,set:(x)=>{if('signal'in x)signal=x.signal;if('status'in x)status=x.status;if('effort'in x)effort=x.effort;if('config'in x)config=x.config;if('selected'in x)selected=x.selected;if('storageOK'in x)storageOK=x.storageOK;if('composerReady'in x)composerReady=x.composerReady;if('reasoningOK'in x)reasoningOK=x.reasoningOK;if('pair'in x)pair=x.pair;if('route'in x)currentRoute=x.route;if('reason'in x)reason=x.reason;},
 state:()=>({armedRoute,run,drafts,reasoningCalls,releases,acquires,notices,hud,selected,selectionTargets,debtRoute})};
 `);
 const h=make();let passed=0;
@@ -137,5 +137,11 @@ check('configuration is selected before waiting countdown and draft only at expi
 });
 check('disappearing status after request cancels it and restores baseline',()=>{
  h.reset();h.set({config:sol});h.act();h.set({status:null,config:null});h.advance(3000);h.act();assert.equal(h.state().run.step,'paused');assert.equal(h.state().drafts,0);h.act();assert.deepEqual(h.state().selected,base);assert.equal(h.state().debtRoute,null);
+});
+check('temporarily unavailable composer waits before selecting requested configuration',()=>{
+ h.reset();h.set({config:terra,composerReady:false});h.act();assert.equal(h.state().run.step,'settling');assert.equal(h.state().reasoningCalls,0);assert(!h.state().run.policyBlocked);h.set({composerReady:true});h.act();assert.deepEqual(h.state().selected,terra);assert.equal(h.state().run.step,'delay');
+});
+check('busy composer at countdown expiry waits instead of discarding verified request',()=>{
+ h.reset();h.set({config:terra});h.act();h.set({composerReady:false});h.advance(3000);h.act();assert.equal(h.state().run.step,'delay');assert.equal(h.state().drafts,0);h.set({composerReady:true});h.act();assert.equal(h.state().run.step,'ready');assert.equal(h.state().drafts,1);
 });
 console.log(passed+' armed-state regressions passed');
