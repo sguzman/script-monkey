@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue Usage Guard
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.1.7
+// @version      0.1.8
 // @description  Usage-guarded project continuation: verified Luna Medium; speed untouched, automatic one-turn model/effort requests, unsent drafts only.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
@@ -94,7 +94,7 @@ function captureSelectorDiagnostic(doc,stage){
       labelledBy:nodes.map((n,i)=>n.id&&(e.getAttribute('aria-labelledby')||'').split(/\s+/).includes(n.id)?i:null).filter(i=>i!==null),
       children:Array.from(e.querySelectorAll('button,[role],input,label')).filter(visible).slice(0,60).map(describe)
     }));
-    selectorDiagnostic={version:'0.1.7',stage,controls,roots};
+    selectorDiagnostic={version:'0.1.8',stage,controls,roots};
   }catch{}
 }
 // Unified picker, observed in the live v0.1.1 capture. The model radio
@@ -292,12 +292,14 @@ function configurationStep(doc,target,state,now){
     return {done:false,message:'Verifying '+field+'…'};
   }catch{return fail('Native selector unavailable.');}
 }
-function composerEligible(doc){
+// Configuration selection does not require an empty editor. Never modify
+// an existing draft or attachment; draft insertion has its own strict checks.
+function selectorComposerReady(doc){
   try{
     const editors=Array.from(doc.querySelectorAll('[contenteditable="true"][data-composer-markdown],#prompt-textarea[contenteditable="true"],[data-testid="prompt-textarea"][contenteditable="true"],[contenteditable="true"][role="textbox"]')).filter(e=>e.isContentEditable&&e.getClientRects().length&&e.closest('form'));
     if(editors.length!==1)return false;
     const e=editors[0],form=e.closest('form');
-    return !e.textContent.trim()&&!e.querySelector('img,[contenteditable="false"]')&&!form.querySelector('[data-testid*="attachment-preview"],[data-testid*="attachment-chip"],[data-testid*="file-preview"],[data-testid*="upload-progress"],[data-composer-attachment],[aria-busy="true"]')&&!Array.from(form.querySelectorAll('input[type="file"]')).some(e=>e.files?.length);
+    return !form.querySelector('[data-testid*="upload-progress"],[aria-busy="true"]')&&form.getAttribute?.('aria-busy')!=='true';
   }catch{return false;}
 }
 function safeSelectionPhase(s){return ['idle','historical','finished'].includes(s);}
@@ -381,7 +383,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v2';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.7</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Medium · Speed unchanged</small><button id="baseline">Set baseline</button><small>Next-turn model and reasoning selected automatically from CONFIG.</small></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.8</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Medium · Speed unchanged</small><button id="baseline">Set baseline</button><small>Next-turn model and reasoning selected automatically from CONFIG.</small></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -521,7 +523,7 @@ function signalState(phase, confidence, reason, title) {
     let tail=[];
     const t=turns();
     const result=marker(t.assistant,details=>{tail=details;});
-    return JSON.stringify({version:'0.1.7',status:result.status,config:result.config,configIssue:result.configIssue,reasoning:result.reasoning,reason:result.reason,tail},null,2);
+    return JSON.stringify({version:'0.1.8',status:result.status,config:result.config,configIssue:result.configIssue,reasoning:result.reasoning,reason:result.reason,tail},null,2);
   };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);
@@ -804,11 +806,13 @@ function signalState(phase, confidence, reason, title) {
     }
     if(r.policyJob){
       const job=r.policyJob;
-      if(t.uid!==job.uid||t.aid!==job.aid){
-        blockPolicy(r,'Turn changed during selector transaction.');return true;
-      }
       if(!safeSelectionPhase(s))return true;
-      if(!composerEligible(document)){blockPolicy(r,'Composer is unavailable, busy or contains a draft/attachment.');return true;}
+      if(t.uid!==job.uid||t.aid!==job.aid){
+        if(job.attempt.target){blockPolicy(r,'Turn changed during selector transaction.');return true;}
+        // A baseline job that has not touched the picker can follow the new turn.
+        job.uid=t.uid;job.aid=t.aid;
+      }
+      if(!selectorComposerReady(document)){render('Armed — waiting for composer to become available. Draft and attachments preserved.');return true;}
       const result=configurationStep(document,job.target,job.attempt,now);
       if(!result.done){render(result.message);return true;}
       if(!result.ok){blockPolicy(r,result.message);return true;}
@@ -832,7 +836,6 @@ function signalState(phase, confidence, reason, title) {
       !['armed','paused','ready','settling','delay'].includes(r.step)){
       render('Baseline unavailable: arm this conversation and wait for a completed turn.');return;
     }
-    if(!composerEligible(document)){render('Clear or send the existing draft/attachment before selecting baseline.');return;}
     if(r.override||['settling','delay'].includes(r.step))pause(r,'stopped','Next-turn request cancelled.',t);
     r.override=null;
     startConfig(r,BASELINE,'restore',t,true);schedule();
@@ -991,7 +994,7 @@ function signalState(phase, confidence, reason, title) {
         if(m.status!==r.expectedMarker||m.raw!==r.expectedMarkerRaw||!sameConfig(target,r.expectedConfig)){
           blockPolicy(r,'Project footer changed during model selection.');return;
         }
-        if(!composerEligible(document)){blockPolicy(r,'Composer unavailable, busy or contains a draft/attachment; nothing changed.');return;}
+        if(!selectorComposerReady(document)){render('Armed — waiting for composer before next-turn selection. Draft and attachments preserved.');return;}
         const selection=configVerified(document,target)
           ?{done:true,ok:true,message:target.model+' / '+target.effort+' verified; speed untouched.',focusReturn:sharedReceipt&&document.activeElement===sharedReceipt.control?sharedReceipt.control:null}
           :configurationStep(document,target,r.selectionAttempt,now);
@@ -1027,7 +1030,7 @@ function signalState(phase, confidence, reason, title) {
       if(!configVerified(document,target)){
         blockPolicy(r,'Next-turn configuration changed before continuation; select baseline to recover.');return;
       }
-      if(!composerEligible(document)){pause(r,'invalid','Composer unavailable, busy or contains a draft/attachment; draft preserved.',t);return;}
+      if(!selectorComposerReady(document)){render('Armed — waiting for composer. Draft and attachments preserved.');return;}
       const reasoning=r.nextSelection;
       if(!reasoning?.ok){blockPolicy(r,'No verified next-turn selection.');return;}
       // A completed countdown may prepare a draft, never submit it.
