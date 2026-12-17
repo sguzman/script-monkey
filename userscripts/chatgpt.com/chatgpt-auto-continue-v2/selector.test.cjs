@@ -117,28 +117,30 @@ for(const start of allowed)for(const target of allowed)for(const speed of ['Stan
 }
 console.log(transitions+' unified picker switching transitions passed (all six authorized configurations, both mock speed values)');
 
-check('approved override opens by focused keyboard, verifies baseline in place, no extra preflight menu',()=>{
+check('automatic request opens by focused keyboard without a preflight menu',()=>{
  const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:BASELINE.effort,pointerRefuses:true});
  const target={model:BASELINE.model,effort:'High'};
- const result=run(f,target,{requireBaseline:true});assert(result.ok,result.message);
+ const result=run(f,target,{keyboardOpen:true});assert(result.ok,result.message);
  assert.equal(f.clicks.filter(x=>x==='keyboard-open').length,1);assert(!f.clicks.includes('pointer-open'));
  assert.equal(f.state().effort,'High');
 });
-check('override baseline drift fails before model or effort change',()=>{
+check('automatic request selects the exact target from a nonbaseline or Default selection',()=>{
  for(const opts of [{selected:'Default',displayModel:BASELINE.model,effort:'Medium'},{selected:BASELINE.model,displayModel:BASELINE.model,effort:'High'}]){
-   const f=sharedFixture(opts),result=run(f,{model:'GPT-6.1 Terra',effort:'High'},{requireBaseline:true});
-   assert(!result.ok);assert(!f.clicks.some(x=>x.startsWith('model:')||x.startsWith('effort:')||x==='submenu'));
+   const f=sharedFixture(opts),target={model:'GPT-6.1 Terra',effort:'High'};
+   assert(run(f,target,{keyboardOpen:true}).ok);
+   assert.equal(f.state().selected,target.model);assert.equal(f.state().effort,target.effort);
+   assert(!f.clicks.includes('submenu'));
  }
 });
 check('refused keyboard opening times out once without changing model or effort',()=>{
  const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:'Medium',keyboardRefuses:true});
- const result=run(f,{model:'GPT-6.2 Sol',effort:'High'},{requireBaseline:true});
+ const result=run(f,{model:'GPT-6.2 Sol',effort:'High'},{keyboardOpen:true});
  assert(!result.ok);assert.deepEqual(f.clicks,['keyboard-open']);
 });
 check('all approved override configurations select and restore in realistic shared picker sequence',()=>{
  for(const target of allowed.filter(t=>!api.sameConfig(t,BASELINE))){
   const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:'Medium',pointerRefuses:true});
-  assert(run(f,target,{requireBaseline:true}).ok);
+  assert(run(f,target,{keyboardOpen:true}).ok);
   // Ordinary baseline opening has its own native pointer path; test the restore
   // on a fresh fixture matching the verified override configuration.
   const restore=sharedFixture({selected:target.model,displayModel:target.model,effort:target.effort});
@@ -146,12 +148,12 @@ check('all approved override configurations select and restore in realistic shar
   assert(!f.clicks.includes('submenu')&&!restore.clicks.includes('submenu'));
  }
 });
-check('live diagnostic: open trigger has no model label; exact checked Luna radio and medium attribute establish baseline',()=>{
+check('live diagnostic: open trigger has no model label; exact checked radio and effort establish requested configuration',()=>{
  const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:BASELINE.effort});
  assert(run(f,BASELINE).ok);
  assert(api.configVerified(f.doc,BASELINE));
  const target={model:BASELINE.model,effort:'High'};
- const result=run(f,target,{requireBaseline:true});
+ const result=run(f,target,{keyboardOpen:true});
  assert(result.ok,result.message);
  assert(api.configVerified(f.doc,target));
  assert(run(f,BASELINE).ok);assert(api.configVerified(f.doc,BASELINE));
@@ -168,7 +170,7 @@ check('verified native menu closes even when radio rows cannot receive focus',()
 });
 check('refused native dismissal waits for manual closure with no additional actions',()=>{
  const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:'Medium',closeRefuses:true});
- const target={model:BASELINE.model,effort:'High'},state={requireBaseline:true};
+ const target={model:BASELINE.model,effort:'High'},state={keyboardOpen:true};
  let result;
  for(let now=0;now<=10000;now+=350){result=configurationStep(f.doc,target,state,now);assert(!result.done);}
  assert(result.message.includes('Close the picker'));assert(!api.configVerified(f.doc,target));
