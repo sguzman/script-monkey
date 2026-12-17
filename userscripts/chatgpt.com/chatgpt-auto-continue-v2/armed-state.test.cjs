@@ -144,4 +144,16 @@ check('temporarily unavailable composer waits before selecting requested configu
 check('busy composer at countdown expiry waits instead of discarding verified request',()=>{
  h.reset();h.set({config:terra});h.act();h.set({composerReady:false});h.advance(3000);h.act();assert.equal(h.state().run.step,'delay');assert.equal(h.state().drafts,0);h.set({composerReady:true});h.act();assert.equal(h.state().run.step,'ready');assert.equal(h.state().drafts,1);
 });
+check('ordinary completed turn without project footer restores a manually selected Sol High',()=>{
+ h.reset();h.set({status:null,selected:sol});h.act();assert(h.state().run.policyJob);h.act();assert.deepEqual(h.state().selected,base);assert.equal(h.state().drafts,0);assert.equal(h.state().reasoningCalls,1);
+ h.advance(3000);h.act();assert.equal(h.state().reasoningCalls,1);assert.equal(h.state().drafts,0);
+});
+check('missing-footer baseline does not repeatedly override a manual selection on the same old response',()=>{
+ h.reset();h.set({status:null,selected:sol});h.act();h.act();h.advance(3000);h.act();h.set({selected:terra});h.advance(3000);h.act();assert.equal(h.state().reasoningCalls,1);assert.deepEqual(h.state().selected,terra);
+});
+check('genuine selector failure retries only after a fresh completed manual turn',()=>{
+ h.reset();h.set({status:'ALL_DONE',selected:sol,reasoningOK:false});h.act();assert(h.state().run.policyBlocked);h.act();assert.equal(h.state().reasoningCalls,1);
+ h.set({reasoningOK:true,pair:next,signal:'generating'});h.act();assert.equal(h.state().reasoningCalls,1);
+ h.set({signal:'finished',status:null});h.act();h.act();assert(!h.state().run.policyBlocked);assert.deepEqual(h.state().selected,base);assert.equal(h.state().reasoningCalls,2);assert.equal(h.state().drafts,0);
+});
 console.log(passed+' armed-state regressions passed');
