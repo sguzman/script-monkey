@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue Usage Guard
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.1.6
-// @description  Usage-guarded project continuation: verified Luna Medium; speed untouched, explicit one-turn overrides, unsent drafts only.
+// @version      0.1.7
+// @description  Usage-guarded project continuation: verified Luna Medium; speed untouched, automatic one-turn model/effort requests, unsent drafts only.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
 // @updateURL    https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue-v2/chatgpt-auto-continue-usage-guard.user.js
@@ -28,13 +28,18 @@ function parseReasoning(line) {
   const m = /^\[\[REASONING: (MEDIUM|HIGH|KEEP)\]\]$/.exec(String(line).trim());
   return m ? m[1] : null;
 }
-// The only automated selection targets. No agent text can create authorization.
+function parseConfig(line){
+  const m=/^\[\[CONFIG: (GPT-6 Luna|GPT-6\.1 Terra|GPT-6\.2 Sol) \/ (Medium|High)\]\]$/.exec(String(line).trim());
+  return m?{model:m[1],effort:m[2]}:null;
+}
+// The user has authorized these six configurations for automatic one-turn selection.
 const BASELINE=Object.freeze({model:'GPT-6 Luna',effort:'Medium'});
 const ALLOWED_MODELS=Object.freeze(['GPT-6 Luna','GPT-6.1 Terra','GPT-6.2 Sol']);
 function validConfig(target){
   return !!target&&ALLOWED_MODELS.includes(target.model)&&['Medium','High'].includes(target.effort);
 }
 function sameConfig(a,b){return !!a&&!!b&&['model','effort'].every(k=>a[k]===b[k]);}
+function nextConfiguration(m){return validConfig(m?.config)?{...m.config}:{...BASELINE};}
 const norm=v=>String(v??'').trim().replace(/\s+/g,' ').toLowerCase();
 const aliases={
   model:{'gpt-6 luna':['gpt-6 luna','6 luna','gpt-6-luna'],'gpt-6.1 terra':['gpt-6.1 terra','6.1 terra','gpt-6.1-terra'],'gpt-6.2 sol':['gpt-6.2 sol','6.2 sol','gpt-6.2-sol']},
@@ -89,7 +94,7 @@ function captureSelectorDiagnostic(doc,stage){
       labelledBy:nodes.map((n,i)=>n.id&&(e.getAttribute('aria-labelledby')||'').split(/\s+/).includes(n.id)?i:null).filter(i=>i!==null),
       children:Array.from(e.querySelectorAll('button,[role],input,label')).filter(visible).slice(0,60).map(describe)
     }));
-    selectorDiagnostic={version:'0.1.6',stage,controls,roots};
+    selectorDiagnostic={version:'0.1.7',stage,controls,roots};
   }catch{}
 }
 // Unified picker, observed in the live v0.1.1 capture. The model radio
@@ -167,17 +172,16 @@ function sharedPickerStep(doc,target,state,now,fail){
     return {done:false,message:'Model and reasoning selected. Close the picker (Esc) to finish verification. No continuation prepared.'};
   }
   if(!expanded){
-    if(u.stage==='opening')return waiting('Waiting for unified picker (open '+u.opens+(state.requireBaseline?', approved override':'')+')');
+    if(u.stage==='opening')return waiting('Waiting for unified picker (open '+u.opens+(state.keyboardOpen?', requested configuration':'')+')');
     if(u.stage==='effort-verifying'&&!readField('effort',control,target.effort))return waiting('Waiting for verified reasoning adjustment');
     if(u.stage==='model-verifying'&&!sharedTriggerModel(control,target.model))return waiting('Waiting for verified model label');
     if(!['initial','model-verifying','effort-verifying'].includes(u.stage))return fail('Unified picker closed unexpectedly.');
     if(pickerMenus(doc).length||!allowedFocus(doc,control,state.focusReturn)&&doc.activeElement!==u.lastAction)return fail('Another menu or control is active.');
     if(u.opens>=4)return fail('Unified picker reopen limit reached.');
     u.opens++;u.control=control;
-    // Explicitly move focus out of the HUD after its confirmation dialog.
-    // Override and reopen paths use the native menu-button keyboard action.
+    // Requested configurations and reopen paths use the native menu-button keyboard action.
     // The first ordinary baseline opening retains the live-proven pointer path.
-    if(state.requireBaseline||u.opens>1){
+    if(state.keyboardOpen||u.opens>1){
       if(!sendPickerKey(doc,control,'Enter'))return fail('Could not focus unified picker for opening.');
     }else{
       openPicker(doc,control);
@@ -200,17 +204,6 @@ function sharedPickerStep(doc,target,state,now,fail){
   const group=modelRow.closest?.('[role="group"]')||root;
   const radios=Array.from(group.querySelectorAll('[role="menuitemradio"]')).filter(visible);
   const checked=radios.filter(e=>e.getAttribute('aria-checked')==='true');
-  if(state.requireBaseline&&!u.baselineChecked){
-    // Check the baseline inside the SAME owned menu used for the override.
-    // When open, the native trigger hides its model label (live 0.1.4 capture).
-    // The checked explicit model radio and effort attribute are authoritative here.
-    // The closed label was verified before approval and is checked again after selection.
-    const baselineRows=radios.filter(e=>exactFieldLabel('model',e,BASELINE.model));
-    if(baselineRows.length!==1||checked.length!==1||checked[0]!==baselineRows[0]||
-      !readField('effort',control,BASELINE.effort))
-      return fail('Baseline changed before approved override; restore baseline first.');
-    u.baselineChecked=true;
-  }
   const fixed=checked.length===1&&checked[0]===modelRow;
   if(!fixed){
     if(u.modelClicked)return waiting('Waiting for explicit model radio confirmation');
@@ -388,7 +381,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v2';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.6</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Medium · Speed unchanged</small><button id="baseline">Set baseline</button><label for="override">One-turn override</label><select id="override" style="max-width:100%"><option value="GPT-6 Luna|High">Luna · High</option><option value="GPT-6.1 Terra|Medium">Terra · Medium</option><option value="GPT-6.1 Terra|High">Terra · High</option><option value="GPT-6.2 Sol|Medium">Sol · Medium (one-time)</option><option value="GPT-6.2 Sol|High">Sol · High (one-time)</option></select> <button id="approve">Approve once</button></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.7</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Medium · Speed unchanged</small><button id="baseline">Set baseline</button><small>Next-turn model and reasoning selected automatically from CONFIG.</small></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -528,7 +521,7 @@ function signalState(phase, confidence, reason, title) {
     let tail=[];
     const t=turns();
     const result=marker(t.assistant,details=>{tail=details;});
-    return JSON.stringify({version:'0.1.6',status:result.status,reasoning:result.reasoning,reason:result.reason,tail},null,2);
+    return JSON.stringify({version:'0.1.7',status:result.status,config:result.config,configIssue:result.configIssue,reasoning:result.reasoning,reason:result.reason,tail},null,2);
   };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);
@@ -665,8 +658,8 @@ function signalState(phase, confidence, reason, title) {
       if(!blocked&&block&&end>start&&!node.shadowRoot&&plain(node)){
         const value=parts.slice(start,end).join('').trim();
         const status=parseStatus(value);
-        const reasoning=parseReasoning(value);
-        if(status||reasoning||/^\[\[REASONING\b/.test(value)||value==='[[MILESTONE]]')candidates.push({start,end,status,reasoning,raw:value});
+        const reasoning=parseReasoning(value),config=parseConfig(value);
+        if(status||reasoning||config||/^\[\[(?:REASONING|CONFIG)\b/.test(value)||value==='[[MILESTONE]]')candidates.push({start,end,status,reasoning,config,raw:value});
       }
     }
     walk(assistant);
@@ -695,15 +688,24 @@ function signalState(phase, confidence, reason, title) {
     const milestone=candidates.some(c=>c.raw==='[[MILESTONE]]'&&c.end<=last.start&&
       !parts.slice(c.end,last.start).join('').trim());
     const tags=Array.from(new Map(candidates.filter(c=>/^\[\[REASONING\b/.test(c.raw)).map(c=>[c.start+':'+c.end,c])).values());
-    let reasoning=null;
-    if(tags.length){
+    const configTags=Array.from(new Map(candidates.filter(c=>/^\[\[CONFIG\b/.test(c.raw)).map(c=>[c.start+':'+c.end,c])).values());
+    let reasoning=null,config=null,configIssue=null;
+    if(tags.length&&!configTags.length){
       const tag=tags[0];
       if(tags.length!==1||!tag.reasoning||tag.end>last.start)return invalid('invalid or conflicting reasoning tag; '+detail);
       const gap=parts.slice(tag.end,last.start).join('').trim();
       if(gap&&!(milestone&&gap==='[[MILESTONE]]'))return invalid('reasoning tag not in footer; '+detail);
       reasoning=tag.reasoning;
     }
-    return {status:last.status,raw:last.raw,milestone,reasoning,reason:'recognized'};
+    if(configTags.length){
+      const tag=configTags[0];
+      const gap=tag.end<=last.start?parts.slice(tag.end,last.start).join('').trim():'invalid';
+      if(configTags.length===1&&!tags.length&&tag.config&&tag.end<=last.start&&(!gap||(milestone&&gap==='[[MILESTONE]]')))config=tag.config;
+      else configIssue='unrecognized or conflicting CONFIG; using baseline';
+    }
+    // Old reasoning-only footers are retained for compatibility, but never
+    // select a nonbaseline configuration without a complete model/effort pair.
+    return {status:last.status,raw:last.raw,milestone,reasoning,config,configIssue,reason:'recognized'};
   }
   // This is the sole composer-write path. It inserts a literal draft once,
   // never triggers a send control, form submission, or keyboard event.
@@ -746,12 +748,12 @@ function signalState(phase, confidence, reason, title) {
     r.priorAssistant=t?.aid||r.completion?.aid||r.priorAssistant;
     r.activeUser=null;r.acceptExistingAssistant=false;
     r.sawGeneration=false;r.sawSubmission=false;r.freshnessSince=0;
-    r.completion=null;r.until=0;r.markerRetryAt=0;r.expectedMarker=null;r.expectedMarkerRaw=null;
+    r.completion=null;r.until=0;r.markerRetryAt=0;r.expectedMarker=null;r.expectedMarkerRaw=null;r.expectedConfig=null;r.selectionAttempt=null;r.nextSelection=null;
     r.waitSource=null;r.lastCountdown=null;r.mismatchAt=0;r.deadline=Infinity;
     r.pauseEvent=event;r.pauseDetail=detail+(requiresBaseline?'':' Monitoring resumes on a new manual turn.');
     hold(r,event,r.pauseDetail);
   }
-  // One-turn debt survives reloads; approvals themselves never do.
+  // One-turn restoration obligation survives reloads; a request never does.
   const debtKey='chatgpt-auto-continue-v2-restore-route';
   let debtRoute=null;
   try{debtRoute=sessionStorage.getItem(debtKey)||null;}catch{}
@@ -764,8 +766,26 @@ function signalState(phase, confidence, reason, title) {
   }
   function startConfig(r,target,kind,t,userInitiated=false){
     if(!validConfig(target))return false;
-    r.policyJob={target:{...target},kind,uid:t.uid,aid:t.aid,attempt:{...(userInitiated?{focusReturn:host}:{}),requireBaseline:kind==='override'&&!!sharedReceipt}};
+    r.policyJob={target:{...target},kind,uid:t.uid,aid:t.aid,attempt:{...(userInitiated?{focusReturn:host}:{})}};
     r.policyBlocked=false;
+    return true;
+  }
+  function beginNextSelection(r,target,t){
+    if(!validConfig(target))return false;
+    if(sameConfig(target,BASELINE))return true;
+    // Persist restoration BEFORE any selector action can choose a nonbaseline
+    // model. The user's standing policy authorizes the six exact pairs.
+    if(debtRoute&&debtRoute!==r.route||!setDebt(r.route))return false;
+    r.override={phase:'selecting',target:{...target},beforeUid:t.uid,beforeAid:t.aid};
+    return true;
+  }
+  function finishNextSelection(r,target,t){
+    if(sameConfig(target,BASELINE)){
+      r.override=null;
+      return debtRoute!==r.route||setDebt(null);
+    }
+    if(!r.override||r.override.phase!=='selecting'||!sameConfig(r.override.target,target)||r.override.beforeUid!==t.uid||r.override.beforeAid!==t.aid)return false;
+    r.override.phase='awaiting';
     return true;
   }
   function blockPolicy(r,message){
@@ -774,10 +794,10 @@ function signalState(phase, confidence, reason, title) {
   }
   function runPolicy(r,s,t,now){
     // No action while the app reports a non-idle or uncertain state.
-    if(r.override?.phase==='awaiting'&&t.uid&&t.uid!==r.override.beforeUid){
+    if(['awaiting','selecting'].includes(r.override?.phase)&&t.uid&&t.uid!==r.override.beforeUid){
       r.override.phase='inFlight';r.override.uid=t.uid;
     }
-    if(r.override?.phase==='inFlight'&&safeSelectionPhase(s)){
+    if(r.override?.phase==='inFlight'&&((s==='finished'&&t.after&&t.aid&&t.aid!==r.override.beforeAid)||(s==='idle'&&document.documentElement.dataset.chatSignalsReason==='manual-cancel'))){
       // Restore immediately on completion/cancellation, even on terminal markers.
       r.override=null;r.initialPending=false;
       startConfig(r,BASELINE,'restore',t);
@@ -794,50 +814,30 @@ function signalState(phase, confidence, reason, title) {
       if(!result.ok){blockPolicy(r,result.message);return true;}
       r.policyJob=null;
       r.initialPending=false;
-      if(job.kind==='override'){
-        if(!r.override||!sameConfig(r.override.target,job.target)){blockPolicy(r,'Approval expired during selection.');return true;}
-        r.override.phase='awaiting';
-        render('Approved for ONE next manual turn: '+result.message+' Send your task manually. Baseline restores after completion.');
-      }else{
-        r.override=null;
-        if(debtRoute===r.route&&!setDebt(null)){blockPolicy(r,'Baseline verified, but restore record could not be cleared.');return true;}
-        render('Baseline ready — '+result.message+' Manually send the next message, or wait for continuation.');
-      }
+      r.override=null;
+      if(debtRoute===r.route&&!setDebt(null)){blockPolicy(r,'Baseline verified, but restore record could not be cleared.');return true;}
+      render('Baseline ready — '+result.message+' Manually send the next message, or wait for continuation.');
       return true;
     }
     if(r.policyBlocked)return true;
-    if(r.override?.phase==='awaiting')return true;
     if(!r.override&&(r.initialPending||debtRoute===r.route)&&safeSelectionPhase(s)){
       startConfig(r,BASELINE,debtRoute===r.route?'restore':'initial',t,r.initialPending&&r.startedHere);
       return true;
     }
     return false;
   }
-  function manualPolicy(target,kind){
+  function manualBaseline(){
     const r=run,s=phase(),t=turns();
     if(!r||route()!==r.route||!safeSelectionPhase(s)||!t.uid||r.policyJob||
-      !['armed','paused','ready'].includes(r.step)){
-      render('Configuration unavailable: arm this conversation and wait for a completed manual turn.');return;
+      !['armed','paused','ready','settling','delay'].includes(r.step)){
+      render('Baseline unavailable: arm this conversation and wait for a completed turn.');return;
     }
-    if(!composerEligible(document)){render('Clear or send the existing draft/attachment before selecting a configuration.');return;}
-    if(kind==='override'){
-      if(!validConfig(target)||sameConfig(target,BASELINE)||debtRoute||r.override||!configVerified(document,BASELINE)){
-        render('One-time approval unavailable; restore baseline first.');return;
-      }
-      if(!window.confirm('Approve ONE manual turn on '+target.model+' / '+target.effort+'? The script will not touch speed. It will revert to Luna Medium after the turn.'))return;
-      if(!setDebt(r.route)){render('Cannot persist restoration obligation. No override applied.');return;}
-      r.override={phase:'selecting',target:{...target},beforeUid:t.uid};
-    }else{r.override=null;}
-    startConfig(r,target,kind,t,true);
-    // Let the confirmation dialog and the HUD click finish before opening.
-    // The existing timer advances an approved override on its next tick.
-    if(kind!=='override')schedule();
+    if(!composerEligible(document)){render('Clear or send the existing draft/attachment before selecting baseline.');return;}
+    if(r.override||['settling','delay'].includes(r.step))pause(r,'stopped','Next-turn request cancelled.',t);
+    r.override=null;
+    startConfig(r,BASELINE,'restore',t,true);schedule();
   }
-  el('baseline').addEventListener('click',()=>manualPolicy(BASELINE,'restore'));
-  el('approve').addEventListener('click',()=>{
-    const [model,effort]=el('override').value.split('|');
-    manualPolicy({model,effort},'override');
-  });
+  el('baseline').addEventListener('click',manualBaseline);
 
   function begin(lockRoute,release){
     if(route()!==lockRoute||armedRoute!==lockRoute){release();acquiring=false;return;}
@@ -910,7 +910,7 @@ function signalState(phase, confidence, reason, title) {
       const previousUser=r.activeUser,previousAssistant=r.completion?.aid||r.priorAssistant;
       r.step='paused';r.priorUser=previousUser;r.priorAssistant=previousAssistant;
       r.activeUser=null;r.acceptExistingAssistant=false;r.sawGeneration=false;r.sawSubmission=false;
-      r.completion=null;r.expectedMarker=null;r.expectedMarkerRaw=null;r.freshnessSince=0;r.markerRetryAt=0;
+      r.completion=null;r.expectedMarker=null;r.expectedMarkerRaw=null;r.expectedConfig=null;r.selectionAttempt=null;r.nextSelection=null;r.freshnessSince=0;r.markerRetryAt=0;
     }
     if(r.step==='active'||(['armed','paused','ready'].includes(r.step)&&t.uid&&r.priorUser&&t.uid!==r.priorUser)){
       if(s==='submitted')r.sawSubmission=true;
@@ -951,7 +951,7 @@ function signalState(phase, confidence, reason, title) {
         if(now-r.freshnessSince<2500)return;
         hold(r,'invalid',problems.join('; ')+'. Waiting for fresh evidence.');return;
       }
-      r.holdKey=null;r.holdEvent=null;r.completion={uid:t.uid,aid:t.aid};r.step='settling';r.until=now+1000;
+      r.holdKey=null;r.holdEvent=null;r.completion={uid:t.uid,aid:t.aid};r.step='settling';r.selectionAttempt=null;r.nextSelection=null;r.until=now+1000;
       return;
     }
     if(r.step==='settling'||r.step==='delay'){
@@ -965,7 +965,7 @@ function signalState(phase, confidence, reason, title) {
             r.lastCountdown=seconds;
             const label=r.expectedMarker==='WAITING'?'Waiting — manual check in ':'Manual follow-up in ';
             const source=r.expectedMarker==='WAITING'?' ('+r.waitSource+')':'';
-            render(label+formatCountdown(seconds)+source+' — '+r.count+'/'+r.settings.max+' manual follow-ups.');
+            render(label+formatCountdown(seconds)+source+' — '+r.expectedConfig?.model+' / '+r.expectedConfig?.effort+' — '+r.count+'/'+r.settings.max+' manual follow-ups.');
           }
         }
         return;
@@ -973,45 +973,69 @@ function signalState(phase, confidence, reason, title) {
       if(now<(r.markerRetryAt||0))return;
       r.markerRetryAt=0;
       const m=marker(t.assistant);
-      if(!m.status){hold(r,'invalid','Marker: '+m.reason+'. Waiting for a valid marker or new manual turn.');r.markerRetryAt=now+2000;return;}
+      if(!m.status){
+        if(r.selectionAttempt||r.step==='delay'){
+          r.override=null;pause(r,'invalid','Project footer disappeared during next-turn selection; request cancelled.',t);
+          if(debtRoute===r.route)startConfig(r,BASELINE,'restore',t);
+          return;
+        }
+        hold(r,'invalid','Marker: '+m.reason+'. Waiting for a valid marker or new manual turn.');r.markerRetryAt=now+2000;return;
+      }
+      const target=nextConfiguration(m);
       if(r.step==='settling'){
+        if(!r.selectionAttempt){
+          r.expectedMarker=m.status;r.expectedMarkerRaw=m.raw;r.expectedConfig={...target};
+          r.selectionAttempt={keyboardOpen:!sameConfig(target,BASELINE)};
+          if(!beginNextSelection(r,target,t)){blockPolicy(r,'Could not record next-turn restoration obligation.');return;}
+        }
+        if(m.status!==r.expectedMarker||m.raw!==r.expectedMarkerRaw||!sameConfig(target,r.expectedConfig)){
+          blockPolicy(r,'Project footer changed during model selection.');return;
+        }
+        if(!composerEligible(document)){blockPolicy(r,'Composer unavailable, busy or contains a draft/attachment; nothing changed.');return;}
+        const selection=configVerified(document,target)
+          ?{done:true,ok:true,message:target.model+' / '+target.effort+' verified; speed untouched.',focusReturn:sharedReceipt&&document.activeElement===sharedReceipt.control?sharedReceipt.control:null}
+          :configurationStep(document,target,r.selectionAttempt,now);
+        if(!selection.done){render(selection.message);return;}
+        if(!selection.ok){blockPolicy(r,selection.message);return;}
+        if(!finishNextSelection(r,target,t)){blockPolicy(r,'Next-turn selection or restoration record could not be verified.');return;}
+        r.nextSelection=selection;
         if(m.milestone)notify('milestone','Milestone reported by the assistant.',r.settings);
-        if(!['CONTINUE','WAITING'].includes(m.status)){pause(r,m.status,'Assistant reported '+m.status+'.',t);return;}
-        if(r.count>=r.settings.max){pause(r,'budget','Manual follow-up budget exhausted; a new manual turn starts a fresh budget.',t);return;}
-        r.expectedMarker=m.status;
-        r.expectedMarkerRaw=m.raw;
-        r.expectedReasoning=m.reasoning;
-        r.selectionAttempt={};
-        r.lastCountdown=null;
-        r.step='delay';
+        const selected='Next turn: '+target.model+' / '+target.effort+'.';
+        if(!['CONTINUE','WAITING'].includes(m.status)){pause(r,m.status,'Assistant reported '+m.status+'. '+selected,t);return;}
+        if(r.count>=r.settings.max){pause(r,'budget','Manual follow-up budget exhausted. '+selected+' A new manual turn starts a fresh budget.',t);return;}
+        r.lastCountdown=null;r.step='delay';
         if(m.status==='WAITING'){
           const wait=waitDelay(m.raw,r.settings.waitMinutes);
           r.waitSource=wait.source;
           r.until=now+wait.seconds*1000;
           r.deadline=Math.max(r.deadline,r.until+60000);
           notify('WAITING','Suggested manual check in '+formatCountdown(wait.seconds)+' ('+wait.source+').',r.settings);
-          render('Waiting — manual check in '+formatCountdown(wait.seconds)+' ('+wait.source+') — '+r.count+'/'+r.settings.max+' manual follow-ups.');
+          render('Waiting — manual check in '+formatCountdown(wait.seconds)+' ('+wait.source+'). '+selected);
         }else{
           notify('iteration','Response finished.',r.settings);
           r.until=now+r.settings.delay*1000;
-          render('Manual follow-up in '+formatCountdown(r.settings.delay)+' — '+r.count+'/'+r.settings.max+' manual follow-ups.');
+          render('Manual follow-up in '+formatCountdown(r.settings.delay)+'. '+selected);
         }
         return;
       }
-      if(m.status!==r.expectedMarker||m.raw!==r.expectedMarkerRaw||m.reasoning!==r.expectedReasoning){pause(r,['CONTINUE','WAITING'].includes(m.status)?'invalid':m.status,'Project marker changed during delay.',t);return;}
-      // The assistant cannot authorize increased consumption. Even KEEP
-      // restores the approved baseline, not an arbitrary current model.
-      if(m.reasoning==='HIGH'){pause(r,'INPUT_REQUIRED','High reasoning requests require explicit one-turn approval in the HUD.',t);return;}
-      if(!composerEligible(document)){pause(r,'invalid','Composer unavailable, busy or contains a draft/attachment; nothing changed.',t);return;}
-      const reasoning=configurationStep(document,BASELINE,r.selectionAttempt,now);
-      if(!reasoning.done){render(reasoning.message);return;}
-      if(!reasoning.ok){pause(r,'selector',reasoning.message,t);return;}
+      if(m.status!==r.expectedMarker||m.raw!==r.expectedMarkerRaw||!sameConfig(target,r.expectedConfig)){
+        // An edited footer must not leave a stale automatic override active.
+        r.override=null;pause(r,['CONTINUE','WAITING'].includes(m.status)?'invalid':m.status,'Project footer changed during delay; next-turn configuration cancelled.',t);
+        if(debtRoute===r.route)startConfig(r,BASELINE,'restore',t);
+        return;
+      }
+      if(!configVerified(document,target)){
+        blockPolicy(r,'Next-turn configuration changed before continuation; select baseline to recover.');return;
+      }
+      if(!composerEligible(document)){pause(r,'invalid','Composer unavailable, busy or contains a draft/attachment; draft preserved.',t);return;}
+      const reasoning=r.nextSelection;
+      if(!reasoning?.ok){blockPolicy(r,'No verified next-turn selection.');return;}
       // A completed countdown may prepare a draft, never submit it.
       r.holdKey=null;r.holdEvent=null;r.step='ready';r.priorUser=t.uid;r.priorAssistant=t.aid;
       r.activeUser=null;r.acceptExistingAssistant=false;
       r.sawGeneration=false;r.sawSubmission=false;r.freshnessSince=0;
       r.deadline=Infinity;
-      const detail=[reasoning.message,reasoning.ok&&r.settings.prepareDraft?prepareDraft(document,r.settings.continuePrompt,reasoning.focusReturn):'Manually review reasoning and enter/send the continuation prompt.'].filter(Boolean).join(' ');
+      const detail=[reasoning.message,reasoning.ok&&r.settings.prepareDraft?prepareDraft(document,r.settings.continuePrompt,reasoning.focusReturn):'Enter/send the continuation prompt manually.'].filter(Boolean).join(' ');
       render('Ready — '+detail+' '+r.count+'/'+r.settings.max+' manual follow-ups.');
       notify('ready','Countdown finished. '+detail,r.settings);
     }
