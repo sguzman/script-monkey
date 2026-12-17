@@ -30,6 +30,8 @@ See the [compatibility catalog](catalog.json) and [variant policy](userscripts/R
 
 ### `chatgpt.com/`
 
+- [ChatGPT Auto-Continue Usage Guard](userscripts/chatgpt.com/chatgpt-auto-continue-v2/) — verified Luna Medium baseline, explicitly approved one-turn model/effort overrides, automatic restoration, and unsent continuation drafts.
+
 - `chatgpt-copy-entire-chat` — copy a complete current ChatGPT conversation with an API-first, virtualization-safe fallback design
 - `chatgpt-force-text-attachment` — add a **Clipboard** button beside ChatGPT's composer `+` to attach plain-text clipboard content as a `.txt` file
 - `chatgpt-sticky-copy` — keep a Copy control available while long ChatGPT copyable blocks remain on screen
@@ -52,7 +54,7 @@ See the [compatibility catalog](catalog.json) and [variant policy](userscripts/R
 
 ## Retired userscripts
 
-- [ChatGPT Auto-Continue v0.2.15](https://github.com/sguzman/script-monkey/tree/archive/chatgpt-auto-continue-v0.2.15/userscripts/chatgpt.com/chatgpt-auto-continue/) — archived 2026-12-16; the legacy update URL is a no-op retirement stub, pending replacement.
+- [ChatGPT Auto-Continue v0.2.15](https://github.com/sguzman/script-monkey/tree/archive/chatgpt-auto-continue-v0.2.15/userscripts/chatgpt.com/chatgpt-auto-continue/) — archived 2026-12-16; the legacy update URL is a no-op retirement stub; use the separate Usage Guard replacement above.
 
 ## Current extensions
 
