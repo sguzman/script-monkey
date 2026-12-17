@@ -45,7 +45,8 @@ function sharedFixture(opts={}){
  function node(tag,attrs={},text=''){return {tagName:tag,textContent:text,getClientRects:()=>[{}],getAttribute:k=>attrs[k]??null,hasAttribute:k=>attrs[k]!=null,querySelectorAll:()=>[],matches:()=>false,focus(){doc.activeElement=this;}};}
  const trigger=node('BUTTON',{'aria-haspopup':'menu','aria-label':'Select ChatGPT model','data-composer-navigation-target':'reasoning','aria-controls':'picker'});trigger.id='trigger';
  const oldGet=trigger.getAttribute;trigger.getAttribute=k=>k==='aria-expanded'?String(expanded):k==='data-selected-reasoning-effort'?effort.toLowerCase():oldGet(k);trigger.hasAttribute=k=>trigger.getAttribute(k)!==null;
- trigger.querySelectorAll=()=>[node('SPAN',{},displayModel.replace('GPT-','')),node('SPAN',{},effort)];
+ // The December 16 live diagnostic: the open trigger has no visible model label.
+ trigger.querySelectorAll=()=>expanded?[]:[node('SPAN',{},displayModel.replace('GPT-','')),node('SPAN',{},effort)];
  trigger.dispatchEvent=e=>{
    if(e?.key==='Enter'){
      assert.equal(doc.activeElement,trigger);
@@ -58,7 +59,7 @@ function sharedFixture(opts={}){
  };
  trigger.click=trigger.dispatchEvent;
  const root=node('DIV',{role:'menu','aria-labelledby':'trigger'}),group=node('DIV',{role:'group'}),sub=node('DIV',{role:'menu','aria-labelledby':'subtrigger'});
- const models=['Default','GPT-6.2 Sol','GPT-6.1 Terra','GPT-6 Luna'];
+ const models=['Default','','GPT-6.2 Sol','GPT-6.1 Terra','GPT-6 Luna'];
  const modelRows=models.map(name=>{const r=node('DIV',{role:'menuitemradio'},name);r.closest=()=>group;r.getAttribute=k=>k==='aria-checked'?String(name===selected):k==='role'?'menuitemradio':null;
    r.click=()=>{clicks.push('model:'+name);if(!opts.modelRefuses){selected=name;displayModel=name;}expanded=false;doc.activeElement=trigger;};
    r.dispatchEvent=e=>{if(e.key==='Escape'){clicks.push('close');expanded=false;subOpen=false;doc.activeElement=trigger;}};return r;});
@@ -137,5 +138,20 @@ check('all approved override configurations select and restore in realistic shar
   assert(run(restore,BASELINE).ok);
   assert(!f.clicks.includes('submenu')&&!restore.clicks.includes('submenu'));
  }
+});
+check('live diagnostic: open trigger has no model label; exact checked Luna radio and medium attribute establish baseline',()=>{
+ const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:BASELINE.effort});
+ assert(run(f,BASELINE).ok);
+ assert(api.configVerified(f.doc,BASELINE));
+ const target={model:BASELINE.model,effort:'High'};
+ const result=run(f,target,{requireBaseline:true});
+ assert(result.ok,result.message);
+ assert(api.configVerified(f.doc,target));
+ assert(run(f,BASELINE).ok);assert(api.configVerified(f.doc,BASELINE));
+});
+check('closed label mismatch still fails verification even with the correct checked radio',()=>{
+ const f=sharedFixture({selected:BASELINE.model,displayModel:'GPT-6.2 Sol',effort:BASELINE.effort});
+ const result=run(f,BASELINE);
+ assert(!result.ok);assert(!api.configVerified(f.doc,BASELINE));
 });
 console.log(n+' selector regressions passed');
