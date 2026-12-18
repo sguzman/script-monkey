@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue Usage Guard
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.1.9
-// @description  Usage-guarded project continuation: verified Luna Medium; speed untouched, automatic one-turn model/effort requests, unsent drafts only.
+// @version      0.1.10
+// @description  Usage-guarded project continuation: Luna Max baseline; speed untouched, automatic one-turn model/effort requests, unsent drafts only.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
 // @updateURL    https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue-v2/chatgpt-auto-continue-usage-guard.user.js
@@ -33,17 +33,17 @@ function parseConfig(line){
   return m?{model:m[1],effort:m[2]}:null;
 }
 // The user has authorized these six configurations for automatic one-turn selection.
-const BASELINE=Object.freeze({model:'GPT-6 Luna',effort:'Medium'});
+const BASELINE=Object.freeze({model:'GPT-6 Luna',effort:'Max'});
 const ALLOWED_MODELS=Object.freeze(['GPT-6 Luna','GPT-6.1 Terra','GPT-6.2 Sol']);
 function validConfig(target){
-  return !!target&&ALLOWED_MODELS.includes(target.model)&&['Medium','High'].includes(target.effort);
+  return !!target&&ALLOWED_MODELS.includes(target.model)&&['Medium','High','Max'].includes(target.effort);
 }
 function sameConfig(a,b){return !!a&&!!b&&['model','effort'].every(k=>a[k]===b[k]);}
 function nextConfiguration(m){return validConfig(m?.config)?{...m.config}:{...BASELINE};}
 const norm=v=>String(v??'').trim().replace(/\s+/g,' ').toLowerCase();
 const aliases={
   model:{'gpt-6 luna':['gpt-6 luna','6 luna','gpt-6-luna'],'gpt-6.1 terra':['gpt-6.1 terra','6.1 terra','gpt-6.1-terra'],'gpt-6.2 sol':['gpt-6.2 sol','6.2 sol','gpt-6.2-sol']},
-  effort:{medium:['medium'],high:['high']}
+  effort:{medium:['medium'],high:['high'],max:['max']}
 };
 const fieldAttrs={model:['data-selected-model','data-selected-model-slug'],effort:['data-selected-reasoning-effort','data-selected-effort']};
 const labels={model:['model','chatgpt model','select chatgpt model'],effort:['reasoning effort','thinking effort','reasoning','thinking']};
@@ -94,7 +94,7 @@ function captureSelectorDiagnostic(doc,stage){
       labelledBy:nodes.map((n,i)=>n.id&&(e.getAttribute('aria-labelledby')||'').split(/\s+/).includes(n.id)?i:null).filter(i=>i!==null),
       children:Array.from(e.querySelectorAll('button,[role],input,label')).filter(visible).slice(0,60).map(describe)
     }));
-    selectorDiagnostic={version:'0.1.9',stage,controls,roots};
+    selectorDiagnostic={version:'0.1.10',stage,controls,roots};
   }catch{}
 }
 // Unified picker, observed in the live v0.1.1 capture. The model radio
@@ -214,18 +214,25 @@ function sharedPickerStep(doc,target,state,now,fail){
   u.modelVerified=true;u.control=control;
   const effort=norm(control.getAttribute('data-selected-reasoning-effort'));
   if(!readField('effort',control,target.effort)){
-    if(u.effortClicked)return waiting('Waiting for exact reasoning confirmation');
-    // Use a SINGLE adjacent key based on the observed effort name, never
+    if(u.effortClicked){
+      if(effort===u.previousEffort)return waiting('Waiting for reasoning adjustment');
+      const order=['low','medium','high','extra high','max'];
+      const previous=order.indexOf(u.previousEffort==='light'?'low':u.previousEffort);
+      const current=order.indexOf(effort==='light'?'low':effort);
+      if(previous<0||current<0||Math.abs(current-previous)!==1||Math.sign(current-previous)!==u.directionSign)return fail('Unexpected reasoning slider change.');
+      u.effortClicked=false;
+    }
+    // Use one adjacent key at a time based on the observed effort name, never
     // a global position or assumed slider range. Exact attribute readback
     // is required before any further configuration action.
-    const direction=target.effort==='Medium'&&effort==='high'?'ArrowLeft':
-      target.effort==='Medium'&&['low','light'].includes(effort)?'ArrowRight':
-      target.effort==='High'&&effort==='medium'?'ArrowRight':null;
+    const order=['low','medium','high','extra high','max'];
+    const current=order.indexOf(effort==='light'?'low':effort), desired=order.indexOf(target.effort.toLowerCase());
+    const direction=current<0||desired<0||current===desired?null:current<desired?'ArrowRight':'ArrowLeft';
     const sliders=Array.from(root.querySelectorAll('[role="slider"]')).filter(visible);
     if(!direction||sliders.length!==1||pickerMenus(doc).length!==1)return fail('Reasoning adjustment needs an exact adjacent slider mapping.');
     const slider=sliders[0],lo=Number(slider.getAttribute('aria-valuemin')),hi=Number(slider.getAttribute('aria-valuemax')),v=Number(slider.getAttribute('aria-valuenow'));
     if(slider.getAttribute('aria-orientation')!=='horizontal'||['aria-valuemin','aria-valuemax','aria-valuenow'].some(k=>slider.getAttribute(k)===null)||![lo,hi,v].every(Number.isInteger)||lo>=hi||v<lo||v>hi||(direction==='ArrowLeft'&&v===lo)||(direction==='ArrowRight'&&v===hi))return fail('Native reasoning slider evidence is invalid.');
-    u.effortClicked=true;u.lastAction=slider;
+    u.effortClicked=true;u.previousEffort=effort;u.directionSign=direction==='ArrowRight'?1:-1;u.lastAction=slider;
     if(!sendPickerKey(doc,slider,direction))return fail('Reasoning slider focus or keyboard event unavailable.');
     return wait('Verifying exact '+target.effort+' reasoning…','effort-verifying');
   }
@@ -383,7 +390,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v2';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.9</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Medium · Speed unchanged</small><button id="baseline">Set baseline</button><small>Next-turn model and reasoning selected automatically from CONFIG.</small></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.10</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Max · Speed unchanged</small><button id="baseline">Set baseline</button><small>Next-turn model and reasoning selected automatically from CONFIG.</small></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -523,7 +530,7 @@ function signalState(phase, confidence, reason, title) {
     let tail=[];
     const t=turns();
     const result=marker(t.assistant,details=>{tail=details;});
-    return JSON.stringify({version:'0.1.9',status:result.status,config:result.config,configIssue:result.configIssue,reasoning:result.reasoning,reason:result.reason,tail},null,2);
+    return JSON.stringify({version:'0.1.10',status:result.status,config:result.config,configIssue:result.configIssue,reasoning:result.reasoning,reason:result.reason,tail},null,2);
   };
   function freshPair(t,r){
     return !!(t.uid&&t.aid&&t.after&&t.uid!==r.priorUser&&t.aid!==r.priorAssistant);
