@@ -14,7 +14,7 @@ const run={route:'chat',step:'paused',initialPending:false,policyBlocked:false,p
 selectorComposerReady=()=>eligible;configVerified=()=>baselineVerified;
 configurationStep=(doc,target,attempt,now)=>{selectionCalls.push({...target});selectionAttempts.push({...attempt});return {done,ok:selectOK,message:selectOK?'verified':'failed'};};
 `+runtime+`
-return {run,BASELINE,manualBaseline,request:target=>beginNextSelection(run,target,pair),verify:target=>finishNextSelection(run,target,pair),tick:()=>runPolicy(run,signal,pair,now+=350),set:x=>{if('signal'in x)signal=x.signal;if('pair'in x)pair=x.pair;if('baselineVerified'in x)baselineVerified=x.baselineVerified;if('eligible'in x)eligible=x.eligible;if('confirmed'in x)confirmed=x.confirmed;if('storageOK'in x)storageOK=x.storageOK;if('selectOK'in x)selectOK=x.selectOK;if('done'in x)done=x.done;if('shared'in x)sharedReceipt=x.shared?{target:BASELINE}:null;},state:()=>({debtRoute,selectionCalls,selectionAttempts,messages,pauses,confirmCalls,lastPauseEvent,requiresBaseline})};
+return {run,BASELINE,manualBaseline,manualExtraHigh,request:target=>beginNextSelection(run,target,pair),verify:target=>finishNextSelection(run,target,pair),tick:()=>runPolicy(run,signal,pair,now+=350),set:x=>{if('signal'in x)signal=x.signal;if('pair'in x)pair=x.pair;if('baselineVerified'in x)baselineVerified=x.baselineVerified;if('eligible'in x)eligible=x.eligible;if('confirmed'in x)confirmed=x.confirmed;if('storageOK'in x)storageOK=x.storageOK;if('selectOK'in x)selectOK=x.selectOK;if('done'in x)done=x.done;if('shared'in x)sharedReceipt=x.shared?{target:BASELINE}:null;},state:()=>({debtRoute,selectionCalls,selectionAttempts,messages,pauses,confirmCalls,lastPauseEvent,requiresBaseline})};
 `);
 const approved={model:'GPT-6.1 Terra',effort:'Medium'};
 let n=0;const check=(name,fn)=>{fn();n++;console.log('PASS '+name);};
@@ -36,4 +36,17 @@ check('busy composer waits for manual restoration and recovers automatically',()
 check('initial baseline waits without blocking on temporary composer unavailability',()=>{const h=make(null);h.run.initialPending=true;h.set({eligible:false});h.tick();h.tick();assert(!h.run.policyBlocked);assert.equal(h.state().selectionCalls.length,0);h.set({eligible:true,pair:{uid:'u2',aid:'a2',after:true}});h.tick();assert.equal(h.run.initialPending,false);assert.deepEqual(h.state().selectionCalls,[h.BASELINE]);});
 check('initial baseline is applied automatically',()=>{const h=make(null);h.run.initialPending=true;h.tick();h.tick();assert.deepEqual(h.state().selectionCalls,[h.BASELINE]);assert.equal(h.run.initialPending,false);});
 check('selector failures preserve debt and require explicit baseline recovery',()=>{const h=make(null);h.request(approved);h.verify(approved);h.set({pair:{uid:'u2',aid:'a2',after:true},signal:'finished',selectOK:false});h.tick();assert(h.run.policyBlocked);assert.equal(h.state().lastPauseEvent,'selector');assert(h.state().requiresBaseline);h.set({selectOK:true});h.manualBaseline();h.tick();assert(!h.run.policyBlocked);assert.equal(h.state().debtRoute,null);});
+check('manual Extra High records a one-turn obligation and restores High',()=>{
+ const h=make(null);h.manualExtraHigh();assert.equal(h.state().debtRoute,'chat');
+ h.tick();assert.equal(h.run.override.phase,'awaiting');
+ assert.deepEqual(h.state().selectionCalls,[{model:'GPT-6 Luna',effort:'Extra High'}]);
+ h.set({signal:'generating',pair:{uid:'u2',aid:'a1',after:false}});h.tick();
+ h.set({signal:'finished',pair:{uid:'u2',aid:'a2',after:true}});h.tick();
+ assert.deepEqual(h.state().selectionCalls.at(-1),h.BASELINE);assert.equal(h.state().debtRoute,null);
+});
+check('manual Extra High cannot select when restoration storage fails',()=>{
+ const h=make(null);h.set({storageOK:false});h.manualExtraHigh();
+ assert(h.run.policyBlocked);assert.equal(h.state().selectionCalls.length,0);
+});
 console.log(n+' policy regressions passed');
+
