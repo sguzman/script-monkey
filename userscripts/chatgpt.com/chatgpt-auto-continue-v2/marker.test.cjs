@@ -31,13 +31,13 @@ const configurationFooters=new Function(parser+`
 const getComputedStyle=()=>({display:'block',visibility:'visible'});
 function e(tag,...children){return {nodeType:1,tagName:tag.toUpperCase(),childNodes:children.map(c=>typeof c==='string'?{nodeType:3,nodeValue:c}:c),shadowRoot:null,matches:s=>s.split(',').includes(tag),hasAttribute:()=>false,getAttribute:()=>null,querySelector:()=>null};}
 const p=t=>e('p',t), r=(...nodes)=>marker(e('div',...nodes));
-const base={model:'GPT-6 Luna',effort:'Medium'},terra={model:'GPT-6.1 Terra',effort:'Medium'};
+const base={model:'GPT-6 Luna',effort:'High'},terra={model:'GPT-6.1 Terra',effort:'Medium'};
 return [
  ...ALLOWED_MODELS.flatMap(model=>['Medium','High'].map(effort=>[r(p('[[CONFIG: '+model+' / '+effort+']]'),p('[[CONTINUE]]')),{model,effort},'CONTINUE'])),
  [r(p('[[CONFIG: GPT-6.1 Terra / Medium]]'),p('[[MILESTONE]]'),p('[[WAITING: 5m]]')),terra,'WAITING'],
  [r(p('[[CONTINUE]]')),base,'CONTINUE'],
  [r(p('[[REASONING: HIGH]]'),p('[[CONTINUE]]')),base,'CONTINUE'],
- ...['GPT-6 Terra / Medium','GPT-6.3 Astra / High','GPT-6.1 Terra / Max','Terra / High','GPT-6.2 Sol High','GPT-6.2 Sol / High / Fast'].map(x=>[r(p('[[CONFIG: '+x+']]'),p('[[CONTINUE]]')),base,'CONTINUE']),
+ ...['GPT-6 Terra / Medium','GPT-6.3 Astra / High','GPT-6.1 Terra / Max','GPT-6 Luna / Extra High','Terra / High','GPT-6.2 Sol High','GPT-6.2 Sol / High / Fast'].map(x=>[r(p('[[CONFIG: '+x+']]'),p('[[CONTINUE]]')),base,'CONTINUE']),
  [r(p('[[CONFIG: GPT-6 Luna / Medium]]'),p('[[CONFIG: GPT-6.2 Sol / High]]'),p('[[CONTINUE]]')),base,'CONTINUE'],
  [r(p('[[CONFIG: GPT-6.2 Sol / High]]'),p('ordinary prose'),p('[[CONTINUE]]')),base,'CONTINUE'],
  [r(p('[[REASONING: HIGH]]'),p('[[CONFIG: GPT-6.2 Sol / High]]'),p('[[CONTINUE]]')),base,'CONTINUE'],
@@ -68,3 +68,4 @@ for(const cfg of [{focused:'other'},{existing:true},{attachment:true},{busy:true
  const f=draftFixture();draft(f.doc,'continue');assert.equal(f.writes(),0);
 }
 console.log('7 draft safety regressions passed');
+
