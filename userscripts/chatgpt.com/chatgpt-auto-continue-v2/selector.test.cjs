@@ -28,7 +28,7 @@ function fixture(initial={model:'GPT-6.2 Sol',effort:'High',speed:'Fast'},opts={
 }
 function run(f,target=BASELINE,state={}){for(let now=0;now<=12000;now+=350){const r=configurationStep(f.doc,target,state,now);if(r.done)return r;}throw Error('selector did not terminate');}
 let n=0;const check=(name,fn)=>{fn();n++;console.log('PASS '+name);};
-check('baseline from Sol High Fast selects exact allowed values',()=>{const f=fixture();assert(run(f).ok);assert.equal(f.selected.model,BASELINE.model);assert.equal(f.selected.effort,BASELINE.effort);assert.equal(f.selected.speed,'Fast');assert.deepEqual(f.clicks,[['model','GPT-6 Luna'],['effort','Medium']]);});
+check('baseline from Sol High Fast selects exact allowed values',()=>{const f=fixture();assert(run(f).ok);assert.equal(f.selected.model,BASELINE.model);assert.equal(f.selected.effort,BASELINE.effort);assert.equal(f.selected.speed,'Fast');assert.deepEqual(f.clicks,[['model','GPT-6 Luna']]);});
 check('baseline already selected never clicks',()=>{const f=fixture(BASELINE);assert(run(f).ok);assert.equal(f.clicks.length,0);});
 check('approved Terra or Sol configurations verify independently',()=>{for(const model of ['GPT-6.1 Terra','GPT-6.2 Sol'])for(const effort of ['Medium','High']){const f=fixture(BASELINE);assert(run(f,{model,effort}).ok);assert.equal(f.selected.model,model);assert.equal(f.selected.effort,effort);}});
 check('invalid model, effort and speed produce no clicks',()=>{for(const target of [{...BASELINE,model:'GPT-6.3 Astra'},{...BASELINE,model:'Default'},{...BASELINE,effort:'Max'}]){const f=fixture();assert(!run(f,target).ok);assert.equal(f.clicks.length,0);}});
@@ -72,8 +72,8 @@ function sharedFixture(opts={}){
    }
  };
  const slider=node('SPAN',{role:'slider','aria-valuemin':'0','aria-valuemax':'4','aria-orientation':'horizontal'});
- const sliderGet=slider.getAttribute;slider.getAttribute=k=>k==='aria-valuenow'?effort==='High'?'2':effort==='Medium'?'1':'0':sliderGet(k);
- slider.dispatchEvent=e=>{clicks.push('effort:'+e.key);if(!opts.effortRefuses){if(e.key==='ArrowLeft')effort='Medium';if(e.key==='ArrowRight')effort='High';}if(e.key==='Escape'){expanded=false;doc.activeElement=trigger;}};
+ const sliderGet=slider.getAttribute;slider.getAttribute=k=>k==='aria-valuenow'?String(['Low','Medium','High','Extra High','Max'].indexOf(effort)):sliderGet(k);
+ slider.dispatchEvent=e=>{clicks.push('effort:'+e.key);if(!opts.effortRefuses){const levels=['Low','Medium','High','Extra High','Max'];if(e.key==='ArrowLeft')effort=levels[levels.indexOf(effort)-1];if(e.key==='ArrowRight')effort=levels[levels.indexOf(effort)+1];}if(e.key==='Escape'){expanded=false;doc.activeElement=trigger;}};
  const subtrigger=node('DIV',{role:'menuitem','aria-haspopup':'menu','aria-controls':'speed-menu'},'');subtrigger.id='subtrigger';
  const subGet=subtrigger.getAttribute;subtrigger.getAttribute=k=>k==='aria-expanded'?String(subOpen):subGet(k);
  subtrigger.dispatchEvent=e=>{if(e.key==='ArrowRight'){clicks.push('submenu');subOpen=true;}if(e.key==='Escape'){expanded=false;doc.activeElement=trigger;}};
@@ -88,10 +88,10 @@ function sharedFixture(opts={}){
  return {doc,clicks,manualClose:()=>{expanded=false;doc.activeElement=trigger;},changeModel:m=>{selected=m;displayModel=m;},state:()=>({selected,displayModel,effort,speed,expanded,subOpen})};
 }
 check('observed unified picker selects the exact explicit model and named effort without touching speed',()=>{
- const f=sharedFixture();const result=run(f);assert(result.ok,result.message);
- assert.deepEqual(f.state(),{selected:'GPT-6 Luna',displayModel:'GPT-6 Luna',effort:'Medium',speed:'Standard',expanded:false,subOpen:false});
+ const f=sharedFixture({effort:'Medium'});const result=run(f);assert(result.ok,result.message);
+ assert.deepEqual(f.state(),{selected:'GPT-6 Luna',displayModel:'GPT-6 Luna',effort:'High',speed:'Standard',expanded:false,subOpen:false});
  assert.equal(f.clicks.filter(x=>x.startsWith('model:')).length,1);
- assert.equal(f.clicks.filter(x=>x==='effort:ArrowLeft').length,1);
+ assert.equal(f.clicks.filter(x=>x==='effort:ArrowRight').length,1);
  assert(api.configVerified(f.doc,BASELINE));
 });
 check('Default is never accepted even if the rendered model label already equals Luna',()=>{
@@ -100,7 +100,7 @@ check('Default is never accepted even if the rendered model label already equals
 });
 check('unified picker never opens submenus',()=>{const f=sharedFixture({speed:'Fast'});assert(run(f).ok);assert(!f.clicks.includes('submenu'));assert(!f.clicks.some(x=>x.startsWith('speed:')));assert.equal(f.state().speed,'Fast');});
 check('native slider refusal performs one bounded attempt and fails closed',()=>{
- const f=sharedFixture({effortRefuses:true});const result=run(f);assert(!result.ok);assert.equal(f.clicks.filter(x=>x==='effort:ArrowLeft').length,1);assert(!f.clicks.includes('submenu'));
+ const f=sharedFixture({effort:'Medium',effortRefuses:true});const result=run(f);assert(!result.ok);assert.equal(f.clicks.filter(x=>x==='effort:ArrowRight').length,1);assert(!f.clicks.includes('submenu'));
 });
 
 
@@ -119,10 +119,10 @@ console.log(transitions+' unified picker switching transitions passed (all six a
 
 check('automatic request opens by focused keyboard without a preflight menu',()=>{
  const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:BASELINE.effort,pointerRefuses:true});
- const target={model:BASELINE.model,effort:'High'};
+ const target={model:BASELINE.model,effort:'Medium'};
  const result=run(f,target,{keyboardOpen:true});assert(result.ok,result.message);
  assert.equal(f.clicks.filter(x=>x==='keyboard-open').length,1);assert(!f.clicks.includes('pointer-open'));
- assert.equal(f.state().effort,'High');
+ assert.equal(f.state().effort,'Medium');
 });
 check('automatic request selects the exact target from a nonbaseline or Default selection',()=>{
  for(const opts of [{selected:'Default',displayModel:BASELINE.model,effort:'Medium'},{selected:BASELINE.model,displayModel:BASELINE.model,effort:'High'}]){
@@ -152,7 +152,7 @@ check('live diagnostic: open trigger has no model label; exact checked radio and
  const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:BASELINE.effort});
  assert(run(f,BASELINE).ok);
  assert(api.configVerified(f.doc,BASELINE));
- const target={model:BASELINE.model,effort:'High'};
+ const target={model:BASELINE.model,effort:'Medium'};
  const result=run(f,target,{keyboardOpen:true});
  assert(result.ok,result.message);
  assert(api.configVerified(f.doc,target));
@@ -170,7 +170,7 @@ check('verified native menu closes even when radio rows cannot receive focus',()
 });
 check('refused native dismissal waits for manual closure with no additional actions',()=>{
  const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:'Medium',closeRefuses:true});
- const target={model:BASELINE.model,effort:'High'},state={keyboardOpen:true};
+ const target={model:BASELINE.model,effort:'Medium'},state={keyboardOpen:true};
  let result;
  for(let now=0;now<=10000;now+=350){result=configurationStep(f.doc,target,state,now);assert(!result.done);}
  assert(result.message.includes('Close the picker'));assert(!api.configVerified(f.doc,target));
@@ -200,3 +200,13 @@ check('model selection waits for a genuinely busy or ambiguous composer',()=>{
  assert(!api.selectorComposerReady({querySelectorAll:()=>[]}));
 });
 console.log(n+' selector regressions passed');
+
+
+check('manual Luna Extra High selects and restores High without touching speed',()=>{
+ const target={model:'GPT-6 Luna',effort:'Extra High'};
+ const f=sharedFixture({selected:BASELINE.model,displayModel:BASELINE.model,effort:'High'});
+ assert(api.validConfig(target));assert(!api.validConfig({...target,model:'GPT-6.1 Terra'}));
+ assert(!api.validConfig({...target,effort:'Max'}));
+ assert(run(f,target,{keyboardOpen:true}).ok);assert.equal(f.state().effort,'Extra High');
+ assert(run(f,BASELINE).ok);assert.equal(f.state().effort,'High');
+});
