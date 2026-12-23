@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChatGPT Auto-Continue Usage Guard
 // @namespace    https://github.com/sguzman/script-monkey
-// @version      0.1.11
-// @description  Usage-guarded project continuation: Luna Max baseline; speed untouched, automatic one-turn model/effort requests, unsent drafts only.
+// @version      0.1.12
+// @description  Usage-guarded project continuation: Luna High baseline; speed untouched, automatic one-turn model/effort requests, unsent drafts only.
 // @match        https://chatgpt.com/*
 // @match        https://www.chatgpt.com/*
 // @updateURL    https://raw.githubusercontent.com/sguzman/script-monkey/main/userscripts/chatgpt.com/chatgpt-auto-continue-v2/chatgpt-auto-continue-usage-guard.user.js
@@ -32,18 +32,19 @@ function parseConfig(line){
   const m=/^\[\[CONFIG: (GPT-6 Luna|GPT-6\.1 Terra|GPT-6\.2 Sol) \/ (Medium|High)\]\]$/.exec(String(line).trim());
   return m?{model:m[1],effort:m[2]}:null;
 }
-// The user has authorized these six configurations for automatic one-turn selection.
-const BASELINE=Object.freeze({model:'GPT-6 Luna',effort:'Max'});
+// CONFIG accepts six automatic pairs. Extra High is available through the manual HUD control.
+const BASELINE=Object.freeze({model:'GPT-6 Luna',effort:'High'});
+const MANUAL_EXTRA_HIGH=Object.freeze({model:'GPT-6 Luna',effort:'Extra High'});
 const ALLOWED_MODELS=Object.freeze(['GPT-6 Luna','GPT-6.1 Terra','GPT-6.2 Sol']);
 function validConfig(target){
-  return !!target&&ALLOWED_MODELS.includes(target.model)&&['Medium','High','Max'].includes(target.effort);
+  return !!target&&ALLOWED_MODELS.includes(target.model)&&(['Medium','High'].includes(target.effort)||sameConfig(target,MANUAL_EXTRA_HIGH));
 }
 function sameConfig(a,b){return !!a&&!!b&&['model','effort'].every(k=>a[k]===b[k]);}
 function nextConfiguration(m){return validConfig(m?.config)?{...m.config}:{...BASELINE};}
 const norm=v=>String(v??'').trim().replace(/\s+/g,' ').toLowerCase();
 const aliases={
   model:{'gpt-6 luna':['gpt-6 luna','6 luna','gpt-6-luna'],'gpt-6.1 terra':['gpt-6.1 terra','6.1 terra','gpt-6.1-terra'],'gpt-6.2 sol':['gpt-6.2 sol','6.2 sol','gpt-6.2-sol']},
-  effort:{medium:['medium'],high:['high'],max:['max']}
+  effort:{medium:['medium'],high:['high'],'extra high':['extra high','extra_high','extra-high','xhigh']}
 };
 const fieldAttrs={model:['data-selected-model','data-selected-model-slug'],effort:['data-selected-reasoning-effort','data-selected-effort']};
 const labels={model:['model','chatgpt model','select chatgpt model'],effort:['reasoning effort','thinking effort','reasoning','thinking']};
@@ -388,7 +389,7 @@ function signalState(phase, confidence, reason, title) {
   host.id='chatgpt-auto-continue-v2';
   if(document.getElementById(host.id)) return;
   const shadow=host.attachShadow({mode:'closed'});
-  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.11</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · Max · Speed unchanged</small><button id="baseline">Set baseline</button><small>Next-turn model and reasoning selected automatically from CONFIG.</small></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
+  shadow.innerHTML='<style>:host{all:initial;position:fixed;right:12px;bottom:96px;z-index:2147483000;color-scheme:light dark;font:13px system-ui;color:CanvasText}section{background:Canvas;border:1px solid GrayText;border-radius:10px;padding:8px;max-width:min(330px,85vw);box-shadow:0 2px 12px #0003}button,input,textarea,select{font:inherit;color:inherit;background:Canvas;border:1px solid GrayText;border-radius:5px;padding:5px}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}header{display:flex;gap:6px;align-items:center}strong{flex:1;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}strong:active{cursor:grabbing}section.minimized #start,section.minimized #stop,section.minimized #toggle,section.minimized #status,section.minimized #settings,section.minimized #policy{display:none}#status{margin-top:6px;overflow-wrap:anywhere;max-width:320px}#settings{max-height:50vh;overflow:auto;margin-top:8px}label{display:flex;justify-content:space-between;gap:8px;margin:5px 0}input[type=number]{width:55px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:3px;text-align:left}td:not(:first-child),th:not(:first-child){text-align:center}small{display:block;margin-top:6px;opacity:.8}</style><section><header><strong id="drag" title="Drag to move HUD">Usage Guard v0.1.12</strong><button id="start">Arm</button><button id="stop" disabled>Stop</button><button id="toggle" aria-label="Settings">⚙</button><button id="minimize" title="Minimize HUD" aria-label="Minimize HUD" aria-expanded="true">−</button><button id="kill" title="Stop script and remove HUD; restore via Tampermonkey menu" aria-label="Kill script">×</button></header><div id="status" role="status" aria-live="polite">Idle</div><div id="policy" style="margin-top:6px"><small>Default: Luna · High · Speed unchanged</small><button id="baseline">Set baseline</button><button id="extraHigh">Extra High for next turn</button><small>Next-turn model and reasoning selected automatically from CONFIG.</small></div><div id="settings" hidden><label>Max manual follow-ups <input id="max" type="number" min="1" max="100"></label><label>Delay (seconds) <input id="delay" type="number" min="1" max="60"></label><label>Default wait (minutes) <input id="waitMinutes" type="number" min="1" max="60"></label><label>Prepare unsent continue draft <input id="prepareDraft" type="checkbox"></label><label for="continuePrompt">Continuation prompt</label><textarea id="continuePrompt" rows="7" style="box-sizing:border-box;width:100%;resize:vertical"></textarea><button id="resetPrompt">Reset prompt</button><table><thead><tr><th>Event</th><th>Desktop</th><th>Sound</th></tr></thead><tbody id="events"></tbody></table><small>Manual submission only. Draft preparation never overwrites existing content. Settings apply to the next run.</small></div></section>';
   const el=id=>shadow.getElementById(id);
   document.body.append(host);
   keyboardHost=host;
@@ -780,8 +781,7 @@ function signalState(phase, confidence, reason, title) {
   function beginNextSelection(r,target,t){
     if(!validConfig(target))return false;
     if(sameConfig(target,BASELINE))return true;
-    // Persist restoration BEFORE any selector action can choose a nonbaseline
-    // model. The user's standing policy authorizes the six exact pairs.
+    // Persist restoration before selecting any nonbaseline configuration.
     if(debtRoute&&debtRoute!==r.route||!setDebt(r.route))return false;
     r.override={phase:'selecting',target:{...target},beforeUid:t.uid,beforeAid:t.aid};
     return true;
@@ -821,6 +821,12 @@ function signalState(phase, confidence, reason, title) {
       const result=configurationStep(document,job.target,job.attempt,now);
       if(!result.done){render(result.message);return true;}
       if(!result.ok){blockPolicy(r,result.message);return true;}
+      if(job.kind==='manual-next'){
+        if(!finishNextSelection(r,job.target,t)){blockPolicy(r,'Could not verify manual next-turn restoration record.');return true;}
+        r.policyJob=null;r.initialPending=false;
+        render('Extra High verified for the next turn. Luna High will be restored after it.');
+        return true;
+      }
       r.policyJob=null;
       r.initialPending=false;
       r.override=null;
@@ -856,6 +862,19 @@ function signalState(phase, confidence, reason, title) {
     startConfig(r,BASELINE,'restore',t,true);schedule();
   }
   el('baseline').addEventListener('click',manualBaseline);
+  function manualExtraHigh(){
+    const r=run,s=phase(),t=turns();
+    if(!r||route()!==r.route||!safeSelectionPhase(s)||!t.uid||r.policyJob||r.policyBlocked||r.override||debtRoute||
+      !['armed','paused','ready'].includes(r.step)){
+      render('Extra High unavailable: wait for an idle armed conversation with baseline restored.');return;
+    }
+    pause(r,'stopped','Manual Extra High requested for one turn.',t);
+    if(!beginNextSelection(r,MANUAL_EXTRA_HIGH,t)){blockPolicy(r,'Could not record Extra High restoration obligation.');return;}
+    startConfig(r,MANUAL_EXTRA_HIGH,'manual-next',t,true);
+    r.policyJob.attempt.keyboardOpen=true;
+    schedule();
+  }
+  el('extraHigh').addEventListener('click',manualExtraHigh);
 
   function begin(lockRoute,release){
     if(route()!==lockRoute||armedRoute!==lockRoute){release();acquiring=false;return;}
@@ -1123,3 +1142,4 @@ function signalState(phase, confidence, reason, title) {
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});
   else init();
 })();
+
