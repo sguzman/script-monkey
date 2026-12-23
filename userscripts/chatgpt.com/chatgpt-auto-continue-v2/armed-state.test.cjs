@@ -91,7 +91,7 @@ check('reload and kill intent boundary is explicit in source',()=>{
   assert.equal(src.includes("const active=explicitStart&&!restored"),true);
   assert.equal(src.includes("function finish("),false);
 });
-const base={model:'GPT-6 Luna',effort:'Medium'},terra={model:'GPT-6.1 Terra',effort:'Medium'},sol={model:'GPT-6.2 Sol',effort:'High'};
+const base={model:'GPT-6 Luna',effort:'High'},terra={model:'GPT-6.1 Terra',effort:'Medium'},sol={model:'GPT-6.2 Sol',effort:'High'};
 check('exact configuration selected immediately, before draft; no manual approval',()=>{
  h.reset();h.set({config:terra});h.act();assert.deepEqual(h.state().selected,terra);assert.equal(h.state().run.override.phase,'awaiting');assert.equal(h.state().debtRoute,'chat');
  assert.equal(h.state().reasoningCalls,1);assert.equal(h.state().drafts,0);h.advance(3000);h.act();
@@ -157,3 +157,4 @@ check('genuine selector failure retries only after a fresh completed manual turn
  h.set({signal:'finished',status:null});h.act();h.act();assert(!h.state().run.policyBlocked);assert.deepEqual(h.state().selected,base);assert.equal(h.state().reasoningCalls,2);assert.equal(h.state().drafts,0);
 });
 console.log(passed+' armed-state regressions passed');
+
