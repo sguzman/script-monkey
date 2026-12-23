@@ -30,7 +30,7 @@ See the [compatibility catalog](catalog.json) and [variant policy](userscripts/R
 
 ### `chatgpt.com/`
 
-- [ChatGPT Auto-Continue Usage Guard](userscripts/chatgpt.com/chatgpt-auto-continue-v2/) — verified Luna Medium baseline, automatic one-turn model/effort requests using exact CONFIG footers, automatic restoration, and unsent continuation drafts.
+- [ChatGPT Auto-Continue Usage Guard](userscripts/chatgpt.com/chatgpt-auto-continue-v2/) — Luna High baseline with manual one-turn Extra High, automatic one-turn model/effort requests using exact CONFIG footers, automatic restoration, and unsent continuation drafts.
 
 - `chatgpt-copy-entire-chat` — copy a complete current ChatGPT conversation with an API-first, virtualization-safe fallback design
 - `chatgpt-force-text-attachment` — add a **Clipboard** button beside ChatGPT's composer `+` to attach plain-text clipboard content as a `.txt` file
